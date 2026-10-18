@@ -4,7 +4,7 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
-import { DEVICE_STATUSES, DeviceRow, DevicesService } from '../../services/devices.service';
+import { DEVICE_STATUSES, DeviceRow, DevicesService, normalizePhoneNumber } from '../../services/devices.service';
 
 @Component({
   selector: 'app-devices-list',
@@ -80,6 +80,8 @@ export class DevicesList implements OnInit {
 
   get filteredDevices(): DeviceRow[] {
     const search = this.searchText.trim().toLowerCase();
+    // IMEIs and phone numbers are stored without spaces (and dashes), so "010 1234-5678" still matches.
+    const compactSearch = normalizePhoneNumber(search);
 
     return this.devices.filter(device => {
       const name = device.name ?? '';
@@ -89,6 +91,10 @@ export class DevicesList implements OnInit {
       const model = device.model ?? '';
       const status = device.status ?? '';
       const assignedUser = device.assignedUser ?? '';
+      const employeeId = device.employeeId ?? '';
+      const imei = device.imeiSerial ?? '';
+      const phoneNumber = device.phoneNumber ?? '';
+      const carrier = device.simCarrier ?? '';
 
       const matchesSearch =
         !search ||
@@ -98,7 +104,10 @@ export class DevicesList implements OnInit {
         type.toLowerCase().includes(search) ||
         model.toLowerCase().includes(search) ||
         status.toLowerCase().includes(search) ||
-        assignedUser.toLowerCase().includes(search);
+        assignedUser.toLowerCase().includes(search) ||
+        employeeId.toLowerCase().includes(search) ||
+        carrier.toLowerCase().includes(search) ||
+        (!!compactSearch && (imei.toLowerCase().includes(compactSearch) || phoneNumber.includes(compactSearch)));
 
       const matchesStatus =
         this.selectedStatus === 'All' || status === this.selectedStatus;
@@ -166,8 +175,19 @@ export class DevicesList implements OnInit {
       device.ram ? `RAM: ${device.ram}` : '',
       device.storage ? `Storage: ${device.storage}` : '',
       device.screenSizeInches ? `Screen size: ${this.formatScreenSize(device)}` : '',
-      device.screens ? `Number of screens: ${device.screens}` : ''
+      device.screens ? `Number of screens: ${device.screens}` : '',
+      device.imeiSerial ? `IMEI: ${device.imeiSerial}` : '',
+      device.phoneNumber ? `Phone number: ${device.phoneNumber}` : '',
+      this.accessoryLine('Printer', device.printer, device.printerSerial),
+      this.accessoryLine('Scanner', device.scanner, device.scannerSerial),
+      this.accessoryLine('Headphone', device.headphone, device.headphoneSerial)
     ].filter(Boolean).join('\n');
+  }
+
+  /** "Headphone serial: HP-1", or just "Headphone" when it has no serial; '' when not checked. */
+  private accessoryLine(name: string, checked: boolean | undefined, serial: string | null | undefined): string {
+    if (!checked) return '';
+    return serial ? `${name} serial: ${serial}` : name;
   }
 
   getDeviceInitial(device: DeviceRow): string {

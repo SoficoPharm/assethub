@@ -196,15 +196,15 @@ describe('EditDevice required type, serial and screen size', () => {
 
   afterEach(() => http.verify());
 
-  it('requires a serial when editing an old Mobile that has none', async () => {
-    await setup({ type: 'Mobile', serialNumber: null });
+  it('requires a serial when editing an old Tablet that has none', async () => {
+    await setup({ type: 'Tablet', serialNumber: null });
 
     save();
     await fixture.whenStable();
 
     http.expectNone(DEVICE_URL);
-    expect(fieldErrors()).toEqual(['Serial Number is required for Mobile.']);
-    expect(notify.toast()?.message).toBe('Serial Number is required for Mobile.');
+    expect(fieldErrors()).toEqual(['Serial Number is required for Tablet.']);
+    expect(notify.toast()?.message).toBe('Serial Number is required for Tablet.');
   });
 
   it('requires a Device Type when an old device has none', async () => {
@@ -226,5 +226,146 @@ describe('EditDevice required type, serial and screen size', () => {
     const req = http.expectOne(DEVICE_URL);
     expect((req.request.body as FormData).get('ScreenSizeInches')).toBe('15.6');
     req.flush({ message: 'ok' });
+  });
+});
+
+describe('EditDevice opens the form matching the device type (Phase 4)', () => {
+  let fixture: ComponentFixture<EditDevice>;
+  let http: HttpTestingController;
+  let notify: NotificationService;
+  let el: HTMLElement;
+
+  const fieldErrors = () => Array.from(el.querySelectorAll('.field-error')).map(e => e.textContent!.trim());
+  const input = (name: string) => el.querySelector<HTMLInputElement>(`[name="${name}"]`);
+  const save = () => el.querySelector<HTMLButtonElement>('button.primary-btn')!.click();
+  const sentForm = () => {
+    const req = http.expectOne(DEVICE_URL);
+    req.flush({ message: 'ok' });
+    return req.request.body as FormData;
+  };
+
+  function type(element: HTMLInputElement, value: string) {
+    element.value = value;
+    element.dispatchEvent(new Event('input'));
+  }
+
+  async function setup(device: Record<string, unknown>) {
+    await TestBed.configureTestingModule({
+      imports: [EditDevice],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ code: 'DEV-0003' }) } } }
+      ]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(EditDevice);
+    el = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    notify = TestBed.inject(NotificationService);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    fixture.detectChanges();
+    http.expectOne(DEVICE_URL).flush({ id: 9, code: 'DEV-0003', status: 'Available', assignedUser: '—', ...device });
+    await fixture.whenStable();
+  }
+
+  afterEach(() => http.verify());
+
+  describe('SIM Line', () => {
+    beforeEach(() => setup({ name: 'Vodafone - 01012345678', type: 'SIM Line', simCarrier: 'Vodafone', phoneNumber: '01012345678' }));
+
+    it('shows the SIM Line form with its values and no serial or hardware fields', () => {
+      expect(el.querySelector('h1')!.textContent).toBe('Edit SIM Line');
+      expect(el.querySelector<HTMLSelectElement>('select[name="simCarrier"]')!.value).toBe('Vodafone');
+      expect(input('phoneNumber')!.value).toBe('01012345678');
+      for (const hidden of ['serialNumber', 'imeiSerial', 'ram', 'cpu', 'storage1', 'deviceType']) expect(input(hidden)).toBeNull();
+    });
+
+    it('blocks Save for an invalid number', async () => {
+      type(input('phoneNumber')!, '01412345678');
+      await fixture.whenStable();
+      save();
+
+      http.expectNone(DEVICE_URL);
+      expect(fieldErrors()).toEqual(['Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.']);
+      expect(notify.toast()?.message).toBe('Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.');
+    });
+
+    it('sends the normalized number, the carrier and an empty name to be generated', async () => {
+      type(input('phoneNumber')!, '011-2345-6789');
+      type(input('deviceName')!, '');
+      await fixture.whenStable();
+      save();
+
+      const body = sentForm();
+      expect(body.get('DeviceType')).toBe('SIM Line');
+      expect(body.get('PhoneNumber')).toBe('01123456789');
+      expect(body.get('SimCarrier')).toBe('Vodafone');
+      expect(body.get('DeviceName')).toBe('');
+    });
+  });
+
+  describe('Mobile', () => {
+    beforeEach(() => setup({ name: 'Sales phone', type: 'Mobile', brand: 'Samsung', model: 'A55', imeiSerial: '351234567890123' }));
+
+    it('shows the Mobile form with IMEI and no serial', () => {
+      expect(el.querySelector('h1')!.textContent).toBe('Edit Mobile Phone');
+      expect(input('imeiSerial')!.value).toBe('351234567890123');
+      expect(input('serialNumber')).toBeNull();
+      expect(input('cpu')).toBeNull();
+    });
+
+    it('requires an IMEI of 15 digits', async () => {
+      type(input('imeiSerial')!, '');
+      await fixture.whenStable();
+      save();
+      await fixture.whenStable();
+
+      http.expectNone(DEVICE_URL);
+      expect(fieldErrors()).toEqual(['IMEI is required.']);
+
+      type(input('imeiSerial')!, '1234');
+      await fixture.whenStable();
+      save();
+      http.expectNone(DEVICE_URL);
+      expect(notify.toast()?.message).toBe('IMEI must be exactly 15 digits.');
+    });
+
+    it('saves without a serial', () => {
+      save();
+
+      const body = sentForm();
+      expect(body.get('DeviceType')).toBe('Mobile');
+      expect(body.get('ImeiSerial')).toBe('351234567890123');
+      expect(body.get('SerialNumber')).toBe('');
+    });
+  });
+
+  describe('Device accessories', () => {
+    beforeEach(() => setup({
+      name: 'Desk', type: 'Bag', printer: true, printerSerial: 'PR-1', headphone: true, headphoneSerial: 'HP-1'
+    }));
+
+    it('loads Headphone and the accessory serials', () => {
+      expect(el.querySelector('h1')!.textContent).toBe('Edit Device');
+      expect(input('headphone')!.checked).toBe(true);
+      expect(input('printerSerial')!.value).toBe('PR-1');
+      expect(input('headphoneSerial')!.value).toBe('HP-1');
+      expect(input('scannerSerial')).toBeNull();
+    });
+
+    it('hides and clears the serial of an unchecked accessory and sends none for it', async () => {
+      input('headphone')!.click();
+      await fixture.whenStable();
+      expect(input('headphoneSerial')).toBeNull();
+
+      save();
+      const body = sentForm();
+      expect(body.get('Headphone')).toBe('false');
+      expect(body.get('HeadphoneSerial')).toBe('');
+      expect(body.get('PrinterSerial')).toBe('PR-1');
+    });
   });
 });

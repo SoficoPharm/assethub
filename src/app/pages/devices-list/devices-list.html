@@ -12,7 +12,7 @@
 
       <input
         type="text"
-        placeholder="Search anything in table..."
+        placeholder="Search name, serial, IMEI, phone, employee ID..."
         [(ngModel)]="searchText"
         (ngModelChange)="page = 1"
       />
@@ -81,6 +81,7 @@
         <div class="col-model">Model</div>
         <div class="col-status">Status</div>
         <div class="col-user">Assigned Employee</div>
+        <div class="col-employee-id">Employee ID</div>
         <div class="col-actions">Actions</div>
       </div>
 
@@ -123,7 +124,7 @@
           </div>
 
           <div class="col-model" [title]="specsTooltip(device)">
-            <div>{{ device.model }}</div>
+            <div>{{ device.model || device.simCarrier }}</div>
             @if (device.screenSizeInches) {
               <div class="secondary">{{ formatScreenSize(device) }} screen</div>
             }
@@ -142,6 +143,8 @@
 
             <span>{{ device.assignedUser }}</span>
           </div>
+
+          <div class="col-employee-id">{{ device.employeeId || '—' }}</div>
 
           <div class="col-actions">
             @if (auth.canEdit()) {

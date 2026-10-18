@@ -6,21 +6,43 @@ import { Router } from '@angular/router';
 import { catchError, concatMap, from, map, of, toArray } from 'rxjs';
 import {
   CreateDeviceRequest,
+  DeviceFormKind,
   DeviceStatus,
   DevicesService,
   EDITABLE_DEVICE_STATUSES,
+  MOBILE_TYPE,
   RequiredDeviceField,
+  SIM_CARRIERS,
+  SIM_LINE_TYPE,
+  accessorySerial,
+  formKindForType,
+  imeiFormatError,
   missingDeviceFields,
   missingFieldMessage,
+  normalizeImei,
+  normalizePhoneNumber,
   normalizeSerial,
   parseScreenSize,
+  phoneNumberFormatError,
   requiresHardware,
   requiresSerial,
   screenSizeError,
-  serialInUseMessage
+  serialInUseMessage,
+  simLineDefaultName
 } from '../../services/devices.service';
 
+type Accessory = 'printer' | 'scanner' | 'headphone';
+
+/** The three choice cards shown before a device's form. */
+const KIND_CHOICES: { kind: DeviceFormKind; title: string; description: string }[] = [
+  { kind: 'sim', title: 'SIM Line', description: 'Carrier and phone number' },
+  { kind: 'mobile', title: 'Mobile Phone', description: 'Brand, model and IMEI' },
+  { kind: 'device', title: 'Device', description: 'Laptop, desktop, tablet, bag, etc.' }
+];
+
 interface DeviceForm {
+  /** Which form this device uses; null until a choice card is clicked. */
+  kind: DeviceFormKind | null;
   deviceName: string;
   imeiSerial: string;
   serialNumber: string;
@@ -36,6 +58,12 @@ interface DeviceForm {
   screenSizeInches: number | null;
   printer: boolean;
   scanner: boolean;
+  headphone: boolean;
+  printerSerial: string;
+  scannerSerial: string;
+  headphoneSerial: string;
+  simCarrier: string;
+  phoneNumber: string;
   initialStatus: DeviceStatus;
   notes: string;
   internalNotes: string;
@@ -68,7 +96,11 @@ export class AddDevice {
 
   devicesToAdd: DeviceForm[] = [this.createEmptyDevice()];
 
-  deviceTypes = ['Laptop', 'Mobile', 'Tablet', 'Desktop', 'Bag', 'SIM Line', 'CPU', 'GPU', 'Screens', 'Printer', 'Scanner'];
+  readonly kindChoices = KIND_CHOICES;
+  readonly simCarriers = SIM_CARRIERS;
+
+  /** Types for the "Device" form. SIM Line and Mobile have their own forms. */
+  deviceTypes = ['Laptop', 'Tablet', 'Desktop', 'Bag', 'CPU', 'GPU', 'Screens', 'Printer', 'Scanner'];
   brands = ['Apple', 'Samsung', 'Lenovo', 'Dell', 'HP', 'Vodafone', 'Orange', 'Etisalat'];
   ramOptions = ['N/A', '4 GB', '8 GB', '16 GB', '32 GB', '64 GB'];
   storageOptions = ['N/A', '128 GB', '256 GB', '512 GB', '1 TB', '2 TB'];
@@ -94,6 +126,7 @@ export class AddDevice {
 
   createEmptyDevice(): DeviceForm {
     return {
+      kind: null,
       deviceName: '',
       imeiSerial: '',
       serialNumber: '',
@@ -109,6 +142,12 @@ export class AddDevice {
       screenSizeInches: null,
       printer: false,
       scanner: false,
+      headphone: false,
+      printerSerial: '',
+      scannerSerial: '',
+      headphoneSerial: '',
+      simCarrier: '',
+      phoneNumber: '',
       initialStatus: 'Available',
       notes: '',
       internalNotes: '',
@@ -123,12 +162,35 @@ export class AddDevice {
     };
   }
 
+  /** A choice card was clicked: show that form. SIM Line and Mobile set the (hidden) type. */
+  chooseKind(device: DeviceForm, kind: DeviceFormKind): void {
+    device.kind = kind;
+
+    if (kind === 'sim') device.deviceType = SIM_LINE_TYPE;
+    else if (kind === 'mobile') device.deviceType = MOBILE_TYPE;
+    else if (formKindForType(device.deviceType) !== 'device') device.deviceType = '';
+
+    device.saveError = '';
+    this.cdr.detectChanges();
+  }
+
+  /** Back to the choice cards. Values typed so far are kept. */
+  changeKind(device: DeviceForm): void {
+    device.kind = null;
+    device.showRequiredErrors = false;
+    this.cdr.detectChanges();
+  }
+
+  kindTitle(device: DeviceForm): string {
+    return KIND_CHOICES.find(c => c.kind === device.kind)?.title ?? 'Choose what to add';
+  }
+
   /** Laptop and Desktop need RAM, Storage and CPU (not N/A). */
   requiresHardware(device: DeviceForm): boolean {
     return requiresHardware(device.deviceType);
   }
 
-  /** Every type except Bag and SIM Line needs a serial. */
+  /** Every type except Bag, SIM Line and Mobile needs a serial. */
   requiresSerial(device: DeviceForm): boolean {
     return requiresSerial(device.deviceType);
   }
@@ -139,8 +201,32 @@ export class AddDevice {
       serialNumber: device.serialNumber,
       ram: device.ram,
       storage: device.storage1 || device.storage2,
-      cpu: device.cpu
+      cpu: device.cpu,
+      brand: device.brand,
+      model: device.model,
+      imeiSerial: device.imeiSerial,
+      simCarrier: device.simCarrier,
+      phoneNumber: device.phoneNumber
     });
+  }
+
+  /** Mobile: IMEI must be 15 digits. */
+  imeiError(device: DeviceForm): string {
+    return device.kind === 'mobile' ? imeiFormatError(device.imeiSerial) : '';
+  }
+
+  /** SIM Line: valid Egyptian mobile number. */
+  phoneNumberError(device: DeviceForm): string {
+    return device.kind === 'sim' ? phoneNumberFormatError(device.phoneNumber) : '';
+  }
+
+  simDefaultName(device: DeviceForm): string {
+    return simLineDefaultName(device.simCarrier, device.phoneNumber);
+  }
+
+  /** Unchecking an accessory clears its serial. */
+  onAccessoryToggle(device: DeviceForm, accessory: Accessory): void {
+    if (!device[accessory]) device[`${accessory}Serial`] = '';
   }
 
   isMissing(device: DeviceForm, field: RequiredDeviceField): boolean {
@@ -155,9 +241,10 @@ export class AddDevice {
     return screenSizeError(device.screenSizeInches);
   }
 
-  /** Card outline: a save error, a highlighted missing field or an invalid screen size. */
+  /** Card outline: a save error, a highlighted missing field or an invalid screen size, IMEI or phone number. */
   hasFieldErrors(device: DeviceForm): boolean {
-    return (device.showRequiredErrors && this.missingFields(device).length > 0) || !!this.screenSizeError(device);
+    return (device.showRequiredErrors && this.missingFields(device).length > 0)
+      || !!this.screenSizeError(device) || !!this.imeiError(device) || !!this.phoneNumberError(device);
   }
 
   openScanFile(index: number): void {
@@ -296,7 +383,7 @@ export class AddDevice {
 
   /** Save is blocked while any serial is known to clash or is still being checked. */
   get hasSerialProblems(): boolean {
-    return this.devicesToAdd.some(d => d.serialError || d.batchError || d.checkingSerial);
+    return this.devicesToAdd.some(d => d.kind === 'device' && (d.serialError || d.batchError || d.checkingSerial));
   }
 
   /** The serial input changed: old errors no longer apply until it is checked again. */
@@ -347,15 +434,18 @@ export class AddDevice {
   updateBatchDuplicates(): boolean {
     const bySerial = new Map<string, number[]>();
 
+    // Only the Device form has a serial field.
+    const serialOf = (device: DeviceForm) => (device.kind === 'device' ? normalizeSerial(device.serialNumber) : '');
+
     this.devicesToAdd.forEach((device, i) => {
-      const serial = normalizeSerial(device.serialNumber);
+      const serial = serialOf(device);
       if (serial) bySerial.set(serial, [...(bySerial.get(serial) ?? []), i]);
     });
 
     let found = false;
 
     this.devicesToAdd.forEach((device, i) => {
-      const indexes = bySerial.get(normalizeSerial(device.serialNumber)) ?? [];
+      const indexes = bySerial.get(serialOf(device)) ?? [];
       const others = indexes.filter(x => x !== i).map(x => `#${x + 1}`);
 
       device.batchError = others.length ? `Same serial as Device ${others.join(', ')} in this batch` : '';
@@ -369,7 +459,14 @@ export class AddDevice {
   saveDevices(): void {
     if (this.loading) return;
 
-    const invalid = this.devicesToAdd.some(device => !device.deviceName.trim());
+    const unchosen = this.devicesToAdd.findIndex(device => !device.kind);
+    if (unchosen >= 0) {
+      this.notify.error(`Device #${unchosen + 1}: choose SIM Line, Mobile Phone or Device.`);
+      return;
+    }
+
+    // A SIM Line without a name gets "{Carrier} - {Phone Number}".
+    const invalid = this.devicesToAdd.some(device => device.kind !== 'sim' && !device.deviceName.trim());
 
     if (invalid) {
       this.notify.error('Please enter device name.');
@@ -390,9 +487,10 @@ export class AddDevice {
       return;
     }
 
-    const badSize = this.devicesToAdd.findIndex(d => this.screenSizeError(d));
-    if (badSize >= 0) {
-      this.notify.error(`Device #${badSize + 1}: ${this.screenSizeError(this.devicesToAdd[badSize])}`);
+    const formatError = (d: DeviceForm) => this.screenSizeError(d) || this.imeiError(d) || this.phoneNumberError(d);
+    const badFormat = this.devicesToAdd.findIndex(formatError);
+    if (badFormat >= 0) {
+      this.notify.error(`Device #${badFormat + 1}: ${formatError(this.devicesToAdd[badFormat])}`);
       return;
     }
 
@@ -457,6 +555,45 @@ export class AddDevice {
   }
 
   private toRequest(device: DeviceForm): CreateDeviceRequest {
+    const common = {
+      status: device.initialStatus || 'Available',
+      notes: device.notes || '',
+      internalNotes: device.internalNotes || ''
+    };
+
+    if (device.kind === 'sim') {
+      // No serial, IMEI, hardware, accessories or image.
+      return {
+        ...common,
+        deviceName: device.deviceName.trim(),
+        deviceType: SIM_LINE_TYPE,
+        platform: SIM_LINE_TYPE,
+        brand: '',
+        model: '',
+        ram: '',
+        storage: '',
+        simCarrier: device.simCarrier,
+        phoneNumber: normalizePhoneNumber(device.phoneNumber)
+      };
+    }
+
+    if (device.kind === 'mobile') {
+      return {
+        ...common,
+        deviceName: device.deviceName.trim(),
+        imeiSerial: normalizeImei(device.imeiSerial),
+        deviceType: MOBILE_TYPE,
+        platform: MOBILE_TYPE,
+        brand: device.brand,
+        model: device.model.trim(),
+        ram: device.ram || '',
+        storage: device.storage1 || '',
+        storage1: device.storage1 || '',
+        imageUrl: device.imageUrl || '',
+        imageFile: device.imageFile
+      };
+    }
+
     return {
       deviceName: device.deviceName.trim(),
       imeiSerial: device.imeiSerial?.trim() || '',
@@ -475,6 +612,10 @@ export class AddDevice {
       screenSizeInches: device.screenSizeInches,
       printer: device.printer,
       scanner: device.scanner,
+      headphone: device.headphone,
+      printerSerial: accessorySerial(device.printer, device.printerSerial),
+      scannerSerial: accessorySerial(device.scanner, device.scannerSerial),
+      headphoneSerial: accessorySerial(device.headphone, device.headphoneSerial),
       status: device.initialStatus || 'Available',
       notes: device.notes || '',
       internalNotes: device.internalNotes || '',
@@ -502,6 +643,11 @@ export class AddDevice {
   addDeviceType(): void {
     const value = this.newType.trim();
     if (!value) return;
+
+    if (formKindForType(value) !== 'device') {
+      this.notify.error(`Use the ${value.toLowerCase() === 'mobile' ? 'Mobile Phone' : 'SIM Line'} card for this type.`);
+      return;
+    }
 
     if (!this.deviceTypes.includes(value)) {
       this.deviceTypes.push(value);
