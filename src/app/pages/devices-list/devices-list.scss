@@ -135,11 +135,12 @@
     minmax(140px, 1fr)
     minmax(120px, 0.8fr)
     minmax(170px, 1.2fr)
+    minmax(110px, 0.7fr)
     80px;
   align-items: center;
   column-gap: 14px;
   width: 100%;
-  min-width: 1180px;
+  min-width: 1300px;
 }
 
 .table-head {
@@ -211,6 +212,7 @@
 }
 
 .col-serial,
+.col-employee-id,
 .col-model {
   color: #667085;
 }
@@ -398,6 +400,6 @@
 
 @media (max-width: 1200px) {
   .grid-row {
-    min-width: 1180px;
+    min-width: 1300px;
   }
 }

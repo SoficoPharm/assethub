@@ -6,18 +6,32 @@ import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { finalize } from 'rxjs';
 import {
+  CreateDeviceRequest,
+  DeviceFormKind,
   DeviceStatus,
   DevicesService,
   EDITABLE_DEVICE_STATUSES,
+  MOBILE_TYPE,
   RequiredDeviceField,
+  SIM_CARRIERS,
+  SIM_LINE_TYPE,
+  accessorySerial,
+  formKindForType,
+  imeiFormatError,
   missingDeviceFields,
   missingFieldMessage,
+  normalizeImei,
+  normalizePhoneNumber,
   normalizeSerial,
+  phoneNumberFormatError,
   requiresHardware,
   requiresSerial,
   screenSizeError,
-  serialInUseMessage
+  serialInUseMessage,
+  simLineDefaultName
 } from '../../services/devices.service';
+
+const KIND_TITLES: Record<DeviceFormKind, string> = { sim: 'SIM Line', mobile: 'Mobile Phone', device: 'Device' };
 
 @Component({
   selector: 'app-edit-device',
@@ -48,7 +62,16 @@ export class EditDevice implements OnInit {
   screenSizeInches: number | null = null;
   printer = false;
   scanner = false;
+  headphone = false;
+  printerSerial = '';
+  scannerSerial = '';
+  headphoneSerial = '';
+  simCarrier = '';
+  phoneNumber = '';
   status: DeviceStatus = 'Available';
+
+  /** The form matching the device's type, decided when it loads. */
+  formKind: DeviceFormKind = 'device';
   notes = '';
   internalNotes = '';
   imageUrl = '';
@@ -70,7 +93,10 @@ export class EditDevice implements OnInit {
   /** Set after a save attempt: missing required fields are highlighted. */
   showRequiredErrors = false;
 
-  deviceTypes = ['Laptop', 'Mobile', 'Tablet', 'Desktop', 'Bag', 'SIM Line'];
+  readonly simCarriers = SIM_CARRIERS;
+
+  /** Types for the "Device" form. SIM Line and Mobile have their own forms. */
+  deviceTypes = ['Laptop', 'Tablet', 'Desktop', 'Bag'];
   brands = ['Apple', 'Samsung', 'Lenovo', 'Dell', 'HP', 'Vodafone', 'Orange', 'Etisalat'];
   ramOptions = ['N/A', '4 GB', '8 GB', '16 GB', '32 GB'];
   storageOptions = ['N/A', '128 GB', '256 GB', '512 GB', '1 TB'];
@@ -104,9 +130,13 @@ export class EditDevice implements OnInit {
     return requiresHardware(this.deviceType);
   }
 
-  /** Every type except Bag and SIM Line needs a serial. */
+  /** Every type except Bag, SIM Line and Mobile needs a serial. */
   get requiresSerial(): boolean {
     return requiresSerial(this.deviceType);
+  }
+
+  get kindTitle(): string {
+    return KIND_TITLES[this.formKind];
   }
 
   get missingFields(): RequiredDeviceField[] {
@@ -115,8 +145,32 @@ export class EditDevice implements OnInit {
       serialNumber: this.serialNumber,
       ram: this.ram,
       storage: this.storage1 || this.storage2,
-      cpu: this.cpu
+      cpu: this.cpu,
+      brand: this.brand,
+      model: this.model,
+      imeiSerial: this.imeiSerial,
+      simCarrier: this.simCarrier,
+      phoneNumber: this.phoneNumber
     });
+  }
+
+  /** Mobile: IMEI must be 15 digits. */
+  get imeiError(): string {
+    return this.formKind === 'mobile' ? imeiFormatError(this.imeiSerial) : '';
+  }
+
+  /** SIM Line: valid Egyptian mobile number. */
+  get phoneNumberError(): string {
+    return this.formKind === 'sim' ? phoneNumberFormatError(this.phoneNumber) : '';
+  }
+
+  get simDefaultName(): string {
+    return simLineDefaultName(this.simCarrier, this.phoneNumber);
+  }
+
+  /** Unchecking an accessory clears its serial. */
+  onAccessoryToggle(accessory: 'printer' | 'scanner' | 'headphone'): void {
+    if (!this[accessory]) this[`${accessory}Serial`] = '';
   }
 
   isMissing(field: RequiredDeviceField): boolean {
@@ -208,6 +262,13 @@ export class EditDevice implements OnInit {
           this.screenSizeInches = device.screenSizeInches ?? null;
           this.printer = !!device.printer;
           this.scanner = !!device.scanner;
+          this.headphone = !!device.headphone;
+          this.printerSerial = device.printerSerial || '';
+          this.scannerSerial = device.scannerSerial || '';
+          this.headphoneSerial = device.headphoneSerial || '';
+          this.simCarrier = device.simCarrier || '';
+          this.phoneNumber = device.phoneNumber || '';
+          this.formKind = formKindForType(this.deviceType);
           this.notes = device.notes || '';
           this.internalNotes = device.internalNotes || '';
           this.imageUrl = device.imageUrl || '';
@@ -258,7 +319,8 @@ export class EditDevice implements OnInit {
   }
 
   saveChanges(): void {
-    if (!this.deviceName.trim()) {
+    // A SIM Line without a name gets "{Carrier} - {Phone Number}".
+    if (this.formKind !== 'sim' && !this.deviceName.trim()) {
       this.notify.error('Please enter device name.');
       return;
     }
@@ -272,12 +334,13 @@ export class EditDevice implements OnInit {
       return;
     }
 
-    if (this.screenSizeError) {
-      this.notify.error(this.screenSizeError);
+    const formatError = this.screenSizeError || this.imeiError || this.phoneNumberError;
+    if (formatError) {
+      this.notify.error(formatError);
       return;
     }
 
-    if (this.serialError || this.checkingSerial) {
+    if (this.formKind === 'device' && (this.serialError || this.checkingSerial)) {
       this.notify.error(this.serialError || 'Still checking the serial number.');
       return;
     }
@@ -292,7 +355,66 @@ export class EditDevice implements OnInit {
 
     this.saving = true;
 
-    this.devicesService.updateDeviceByCode(this.deviceCode, {
+    this.devicesService.updateDeviceByCode(this.deviceCode, this.toRequest())
+      .pipe(finalize(() => {
+        this.saving = false;
+        this.cdr.detectChanges();
+      }))
+      .subscribe({
+        next: () => {
+          this.notify.success('Device updated successfully');
+          this.router.navigate(['/devices']);
+        },
+        error: (err) => {
+          console.error('Update device error:', err);
+          this.notify.apiError(err, 'Failed to update device.');
+          if (err?.status === 409 && this.formKind === 'device') this.checkSerial();
+        }
+      });
+  }
+
+  private toRequest(): CreateDeviceRequest {
+    const common = {
+      status: this.status,
+      notes: this.notes || '',
+      internalNotes: this.internalNotes || ''
+    };
+
+    if (this.formKind === 'sim') {
+      // No serial, IMEI, hardware, accessories or image.
+      return {
+        ...common,
+        deviceName: this.deviceName.trim(),
+        deviceType: SIM_LINE_TYPE,
+        platform: SIM_LINE_TYPE,
+        brand: '',
+        model: '',
+        ram: '',
+        storage: '',
+        simCarrier: this.simCarrier,
+        phoneNumber: normalizePhoneNumber(this.phoneNumber)
+      };
+    }
+
+    if (this.formKind === 'mobile') {
+      return {
+        ...common,
+        deviceName: this.deviceName.trim(),
+        imeiSerial: normalizeImei(this.imeiSerial),
+        deviceType: MOBILE_TYPE,
+        platform: this.platform || MOBILE_TYPE,
+        brand: this.brand,
+        model: this.model.trim(),
+        ram: this.ram || '',
+        storage: this.storage1 || '',
+        storage1: this.storage1 || '',
+        imageUrl: this.imageUrl || '',
+        imageFile: this.imageFile
+      };
+    }
+
+    return {
+      ...common,
       deviceName: this.deviceName.trim(),
       imeiSerial: this.imeiSerial.trim(),
       serialNumber: normalizeSerial(this.serialNumber),
@@ -310,27 +432,13 @@ export class EditDevice implements OnInit {
       screenSizeInches: this.screenSizeInches,
       printer: this.printer,
       scanner: this.scanner,
-      status: this.status,
-      notes: this.notes || '',
-      internalNotes: this.internalNotes || '',
+      headphone: this.headphone,
+      printerSerial: accessorySerial(this.printer, this.printerSerial),
+      scannerSerial: accessorySerial(this.scanner, this.scannerSerial),
+      headphoneSerial: accessorySerial(this.headphone, this.headphoneSerial),
       imageUrl: this.imageUrl || '',
       imageFile: this.imageFile
-    })
-      .pipe(finalize(() => {
-        this.saving = false;
-        this.cdr.detectChanges();
-      }))
-      .subscribe({
-        next: () => {
-          this.notify.success('Device updated successfully');
-          this.router.navigate(['/devices']);
-        },
-        error: (err) => {
-          console.error('Update device error:', err);
-          this.notify.apiError(err, 'Failed to update device.');
-          if (err?.status === 409) this.checkSerial();
-        }
-      });
+    };
   }
 
   deleteDevice(): void {
@@ -391,6 +499,10 @@ export class EditDevice implements OnInit {
   addDeviceType(): void {
     const value = this.newType.trim();
     if (!value) return;
+    if (formKindForType(value) !== 'device') {
+      this.notify.error('SIM Lines and Mobile Phones have their own form. Add them from Add Device.');
+      return;
+    }
     if (!this.deviceTypes.includes(value)) this.deviceTypes.push(value);
     this.deviceType = value;
     this.newType = '';

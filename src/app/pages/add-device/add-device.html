@@ -23,7 +23,11 @@
   <div>
     <div class="device-card-title">Device #{{ i + 1 }}</div>
     <div class="device-card-subtitle">
-      {{ device.deviceType || 'New asset' }}
+      @if (device.kind === 'device') {
+        {{ device.deviceType || 'New asset' }}
+      } @else {
+        {{ kindTitle(device) }}
+      }
       @if (device.deviceName) {
         <span> · {{ device.deviceName }}</span>
       }
@@ -31,15 +35,29 @@
   </div>
 
   <div class="device-header-actions">
-    <button
-      type="button"
-      class="scan-device-btn"
-      [disabled]="loading"
-      (click)="openScanFile(i)"
-    >
-      Upload System Info
-    </button>
+    @if (device.kind) {
+      <button
+        type="button"
+        class="change-kind-btn"
+        [disabled]="loading"
+        (click)="changeKind(device)"
+      >
+        Change
+      </button>
+    }
 
+    @if (device.kind === 'device') {
+      <button
+        type="button"
+        class="scan-device-btn"
+        [disabled]="loading"
+        (click)="openScanFile(i)"
+      >
+        Upload System Info
+      </button>
+    }
+
+    <!-- Always rendered: openScanFile(i) finds the input by card index. -->
     <input
       #scanFileInput
       type="file"
@@ -59,6 +77,261 @@
   </div>
 </div>
 
+  @if (!device.kind) {
+    <div class="kind-choices" role="group" aria-label="What are you adding?">
+      @for (choice of kindChoices; track choice.kind) {
+        <button
+          type="button"
+          class="kind-card"
+          [disabled]="loading"
+          (click)="chooseKind(device, choice.kind)"
+        >
+          <span class="kind-icon" aria-hidden="true">
+            @switch (choice.kind) {
+              @case ('sim') {
+                <svg viewBox="0 0 24 24" fill="none"><path d="M7 3h7l4 4v14H7z"></path><rect x="9.5" y="11" width="6" height="7" rx="1"></rect></svg>
+              }
+              @case ('mobile') {
+                <svg viewBox="0 0 24 24" fill="none"><rect x="7" y="2.5" width="10" height="19" rx="2"></rect><path d="M11 18.5h2"></path></svg>
+              }
+              @default {
+                <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="10" rx="1.5"></rect><path d="M2 19h20"></path></svg>
+              }
+            }
+          </span>
+          <span class="kind-title">{{ choice.title }}</span>
+          <span class="kind-desc">{{ choice.description }}</span>
+        </button>
+      }
+    </div>
+  } @else if (device.kind === 'sim') {
+    <div class="section-block">
+      <div class="section-title">SIM Line</div>
+
+      <div class="grid two-cols">
+        <div class="form-group">
+          <label>Carrier <span>*</span></label>
+          <select
+            [name]="'simCarrier' + i"
+            [(ngModel)]="device.simCarrier"
+            [class.invalid]="isMissing(device, 'Carrier')"
+            [disabled]="loading"
+          >
+            <option value="">Select carrier</option>
+            @for (item of simCarriers; track item) {
+              <option [value]="item">{{ item }}</option>
+            }
+          </select>
+          @if (isMissing(device, 'Carrier')) {
+            <div class="field-error" role="alert">{{ missingMessage(device, 'Carrier') }}</div>
+          }
+        </div>
+
+        <div class="form-group">
+          <label>Phone Number <span>*</span></label>
+          <input
+            type="tel"
+            inputmode="tel"
+            [name]="'phoneNumber' + i"
+            [(ngModel)]="device.phoneNumber"
+            [class.invalid]="phoneNumberError(device) || isMissing(device, 'Phone Number')"
+            [disabled]="loading"
+            placeholder="e.g. 010 1234 5678"
+          />
+          @if (isMissing(device, 'Phone Number')) {
+            <div class="field-error" role="alert">{{ missingMessage(device, 'Phone Number') }}</div>
+          }
+          @if (phoneNumberError(device)) {
+            <div class="field-error" role="alert">{{ phoneNumberError(device) }}</div>
+          }
+        </div>
+      </div>
+
+      <div class="grid one-col">
+        <div class="form-group">
+          <label>Device Name <small>(Optional)</small></label>
+          <input
+            type="text"
+            [name]="'simDeviceName' + i"
+            [(ngModel)]="device.deviceName"
+            [disabled]="loading"
+            [placeholder]="simDefaultName(device) || 'Carrier - Phone Number'"
+          />
+          <div class="hint-text">Leave empty to use "{{ simDefaultName(device) || 'Carrier - Phone Number' }}".</div>
+        </div>
+      </div>
+    </div>
+  } @else if (device.kind === 'mobile') {
+    <div class="section-block">
+      <div class="section-title">Identification</div>
+
+      <div class="grid two-cols">
+        <div class="form-group">
+          <label>Device Name <span>*</span></label>
+          <input
+            type="text"
+            [name]="'deviceName' + i"
+            [(ngModel)]="device.deviceName"
+            [disabled]="loading"
+            placeholder="e.g. Ahmed Phone"
+          />
+        </div>
+
+        <div class="form-group">
+          <label>IMEI <span>*</span></label>
+          <input
+            type="text"
+            inputmode="numeric"
+            [name]="'imeiSerial' + i"
+            [(ngModel)]="device.imeiSerial"
+            [class.invalid]="imeiError(device) || isMissing(device, 'IMEI')"
+            [disabled]="loading"
+            placeholder="15 digits"
+          />
+          @if (isMissing(device, 'IMEI')) {
+            <div class="field-error" role="alert">{{ missingMessage(device, 'IMEI') }}</div>
+          }
+          @if (imeiError(device)) {
+            <div class="field-error" role="alert">{{ imeiError(device) }}</div>
+          }
+        </div>
+      </div>
+
+      <div class="grid two-cols">
+        <div class="form-group">
+          <label>Device Image</label>
+
+          <div class="upload-box" [class.disabled]="loading">
+            <input
+              type="file"
+              accept="image/*"
+              [name]="'imageFile' + i"
+              [disabled]="loading"
+              (change)="onImageSelected($event, i)"
+            />
+            <span>Upload image from folder</span>
+          </div>
+
+          @if (device.imagePreview) {
+            <div class="image-preview-wrap">
+              <img
+                [src]="device.imagePreview"
+                alt="Device preview"
+                class="image-preview"
+              />
+
+              <button
+                type="button"
+                class="remove-image-btn"
+                [disabled]="loading"
+                (click)="removeImage(i)"
+              >
+                Remove Image
+              </button>
+            </div>
+          }
+        </div>
+      </div>
+    </div>
+
+    <div class="section-block">
+      <div class="section-title">Specifications</div>
+
+      <div class="grid two-cols">
+        <div class="form-group">
+          <label>Brand <span>*</span></label>
+
+          <div class="select-add-row">
+            <select
+              [name]="'brand' + i"
+              [(ngModel)]="device.brand"
+              [class.invalid]="isMissing(device, 'Brand')"
+              [disabled]="loading"
+            >
+              <option value="">Select brand</option>
+              @for (item of brands; track item) {
+                <option [value]="item">{{ item }}</option>
+              }
+            </select>
+
+            <button
+              type="button"
+              class="add-mini-btn"
+              [disabled]="loading"
+              (click)="toggleAddBox('brand')"
+            >
+              + Add
+            </button>
+          </div>
+
+          @if (isMissing(device, 'Brand')) {
+            <div class="field-error" role="alert">{{ missingMessage(device, 'Brand') }}</div>
+          }
+
+          @if (showAddBrand) {
+            <div class="inline-add-box">
+              <input
+                type="text"
+                name="newBrand"
+                [(ngModel)]="newBrand"
+                placeholder="e.g. Xiaomi"
+              />
+
+              <div class="inline-add-actions">
+                <button type="button" class="save-mini-btn" (click)="addBrand()">Add</button>
+                <button type="button" class="cancel-mini-btn" (click)="closeAllAddBoxes()">Cancel</button>
+              </div>
+            </div>
+          }
+        </div>
+
+        <div class="form-group">
+          <label>Model <span>*</span></label>
+          <input
+            type="text"
+            [name]="'model' + i"
+            [(ngModel)]="device.model"
+            [class.invalid]="isMissing(device, 'Model')"
+            [disabled]="loading"
+            placeholder="e.g. Galaxy A55"
+          />
+          @if (isMissing(device, 'Model')) {
+            <div class="field-error" role="alert">{{ missingMessage(device, 'Model') }}</div>
+          }
+        </div>
+      </div>
+
+      <div class="grid two-cols">
+        <div class="form-group">
+          <label>RAM <small>(Optional)</small></label>
+          <select
+            [name]="'ram' + i"
+            [(ngModel)]="device.ram"
+            [disabled]="loading"
+          >
+            <option value="">Select RAM</option>
+            @for (item of ramOptions; track item) {
+              <option [value]="item">{{ item }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Storage <small>(Optional)</small></label>
+          <select
+            [name]="'storage1' + i"
+            [(ngModel)]="device.storage1"
+            [disabled]="loading"
+          >
+            <option value="">Select storage</option>
+            @for (item of storageOptions; track item) {
+              <option [value]="item">{{ item }}</option>
+            }
+          </select>
+        </div>
+      </div>
+    </div>
+  } @else {
     <div class="section-block">
       <div class="section-title">Identification</div>
 
@@ -397,31 +670,91 @@
         <div class="form-group">
           <label>Accessories</label>
 
-          <div class="checkbox-row">
-            <label class="checkbox-item">
-              <input
-                type="checkbox"
-                [name]="'printer' + i"
-                [(ngModel)]="device.printer"
-                [disabled]="loading"
-              />
-              <span>Printer</span>
-            </label>
+          <div class="checkbox-row accessory-row">
+            <div class="accessory-item">
+              <label class="checkbox-item">
+                <input
+                  type="checkbox"
+                  [name]="'printer' + i"
+                  [(ngModel)]="device.printer"
+                  (ngModelChange)="onAccessoryToggle(device, 'printer')"
+                  [disabled]="loading"
+                />
+                <span>Printer</span>
+              </label>
+              @if (device.printer) {
+                <label class="accessory-serial">
+                  Serial Number
+                  <input
+                    type="text"
+                    maxlength="100"
+                    [name]="'printerSerial' + i"
+                    [(ngModel)]="device.printerSerial"
+                    [disabled]="loading"
+                    placeholder="Printer serial (optional)"
+                  />
+                </label>
+              }
+            </div>
 
-            <label class="checkbox-item">
-              <input
-                type="checkbox"
-                [name]="'scanner' + i"
-                [(ngModel)]="device.scanner"
-                [disabled]="loading"
-              />
-              <span>Scanner</span>
-            </label>
+            <div class="accessory-item">
+              <label class="checkbox-item">
+                <input
+                  type="checkbox"
+                  [name]="'scanner' + i"
+                  [(ngModel)]="device.scanner"
+                  (ngModelChange)="onAccessoryToggle(device, 'scanner')"
+                  [disabled]="loading"
+                />
+                <span>Scanner</span>
+              </label>
+              @if (device.scanner) {
+                <label class="accessory-serial">
+                  Serial Number
+                  <input
+                    type="text"
+                    maxlength="100"
+                    [name]="'scannerSerial' + i"
+                    [(ngModel)]="device.scannerSerial"
+                    [disabled]="loading"
+                    placeholder="Scanner serial (optional)"
+                  />
+                </label>
+              }
+            </div>
+
+            <div class="accessory-item">
+              <label class="checkbox-item">
+                <input
+                  type="checkbox"
+                  [name]="'headphone' + i"
+                  [(ngModel)]="device.headphone"
+                  (ngModelChange)="onAccessoryToggle(device, 'headphone')"
+                  [disabled]="loading"
+                />
+                <span>Headphone</span>
+              </label>
+              @if (device.headphone) {
+                <label class="accessory-serial">
+                  Serial Number
+                  <input
+                    type="text"
+                    maxlength="100"
+                    [name]="'headphoneSerial' + i"
+                    [(ngModel)]="device.headphoneSerial"
+                    [disabled]="loading"
+                    placeholder="Headphone serial (optional)"
+                  />
+                </label>
+              }
+            </div>
           </div>
         </div>
       </div>
     </div>
+  }
 
+  @if (device.kind) {
     <div class="section-block">
       <div class="section-title">Status &amp; Notes</div>
 
@@ -467,6 +800,7 @@
         </div>
       </div>
     </div>
+  }
   </div>
 }
 

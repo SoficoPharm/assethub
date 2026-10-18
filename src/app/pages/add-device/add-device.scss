@@ -561,3 +561,115 @@ select.invalid {
   gap: 12px;
   min-width: 0;
 }
+
+.change-kind-btn {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid #d0d5dd;
+  border-radius: 8px;
+  background: #fff;
+  color: #344054;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+
+  &:hover {
+    background: #f9fafb;
+  }
+}
+
+/* "What are you adding?" cards shown before a device's form. */
+.kind-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.kind-card {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  min-height: 150px;
+  padding: 24px 16px;
+  border: 2px solid #e4e7ec;
+  border-radius: 14px;
+  background: #fff;
+  color: #101828;
+  text-align: center;
+  cursor: pointer;
+  transition: border-color 0.15s, background 0.15s;
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    border-color: #2563eb;
+    background: #eff6ff;
+    outline: none;
+  }
+}
+
+.kind-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #2563eb;
+
+  svg {
+    width: 28px;
+    height: 28px;
+    stroke: currentColor;
+    stroke-width: 1.7;
+    stroke-linecap: round;
+    stroke-linejoin: round;
+  }
+}
+
+.kind-title {
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.kind-desc {
+  font-size: 13px;
+  color: #667085;
+}
+
+.accessory-row {
+  flex-wrap: wrap;
+  align-items: flex-start;
+}
+
+.accessory-item {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 200px;
+}
+
+.accessory-item .accessory-serial {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #475467;
+}
+
+@media (max-width: 700px) {
+  .kind-choices {
+    grid-template-columns: 1fr;
+  }
+
+  .kind-card {
+    min-height: 0;
+  }
+
+  .accessory-item {
+    min-width: 0;
+    width: 100%;
+  }
+}

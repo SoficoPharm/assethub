@@ -33,6 +33,8 @@ describe('AddDevice serial numbers', () => {
   async function addDevices(count: number) {
     // Click like a user: a DOM event is what schedules a render in a zoneless app.
     for (let i = 1; i < count; i++) el.querySelector<HTMLButtonElement>('.add-device-line-btn')!.click();
+    component.devicesToAdd.forEach(d => (d.kind ??= 'device'));
+    fixture.changeDetectorRef.detectChanges();
     await fixture.whenStable();
   }
 
@@ -49,6 +51,7 @@ describe('AddDevice serial numbers', () => {
     router = TestBed.inject(Router);
     notify = TestBed.inject(NotificationService);
     vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    component.devicesToAdd[0].kind = 'device'; // these tests are about the "Device" form
     await fixture.whenStable();
   });
 
@@ -96,8 +99,8 @@ describe('AddDevice serial numbers', () => {
     type(serialInputs()[2], 'ABC-1 ');
     await fixture.whenStable();
 
-    // Device Type is required; Mobile also needs the serial these tests are about.
-    component.devicesToAdd.forEach(d => (d.deviceType = 'Mobile'));
+    // Device Type is required; Tablet also needs the serial these tests are about.
+    component.devicesToAdd.forEach(d => (d.deviceType = 'Tablet'));
     component.saveDevices();
 
     http.expectNone(DEVICES_URL);
@@ -113,8 +116,8 @@ describe('AddDevice serial numbers', () => {
     serialInputs().forEach((input, i) => type(input, `SN-${i + 1}`));
     await fixture.whenStable();
 
-    // Device Type is required; Mobile also needs the serial these tests are about.
-    component.devicesToAdd.forEach(d => (d.deviceType = 'Mobile'));
+    // Device Type is required; Tablet also needs the serial these tests are about.
+    component.devicesToAdd.forEach(d => (d.deviceType = 'Tablet'));
     component.saveDevices();
 
     // Sequential: the second request is only sent after the first answers.
@@ -143,8 +146,8 @@ describe('AddDevice serial numbers', () => {
     type(serialInputs()[0], ' cl7wnl3 ');
     await fixture.whenStable();
 
-    // Device Type is required; Mobile also needs the serial these tests are about.
-    component.devicesToAdd.forEach(d => (d.deviceType = 'Mobile'));
+    // Device Type is required; Tablet also needs the serial these tests are about.
+    component.devicesToAdd.forEach(d => (d.deviceType = 'Tablet'));
     component.saveDevices();
 
     const req = http.expectOne(DEVICES_URL);
@@ -190,7 +193,7 @@ describe('AddDevice required hardware (Laptop / Desktop)', () => {
     Array.from(card.querySelectorAll('.invalid')).map(e => e.getAttribute('placeholder'));
 
   function fill(index: number, values: Partial<AddDevice['devicesToAdd'][number]>) {
-    Object.assign(component.devicesToAdd[index], values);
+    Object.assign(component.devicesToAdd[index], { kind: 'device', ...values });
   }
 
   async function render() {
@@ -210,6 +213,7 @@ describe('AddDevice required hardware (Laptop / Desktop)', () => {
     http = TestBed.inject(HttpTestingController);
     notify = TestBed.inject(NotificationService);
     vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    component.devicesToAdd[0].kind = 'device';
     await fixture.whenStable();
   });
 
@@ -300,7 +304,7 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
   const fieldErrors = () => Array.from(card().querySelectorAll('.field-error')).map(e => e.textContent!.trim());
   const labelText = (start: string) =>
     Array.from(card().querySelectorAll('label')).map(l => l.textContent!.trim()).find(t => t.startsWith(start));
-  const fill = (values: Partial<AddDevice['devicesToAdd'][number]>) => Object.assign(component.devicesToAdd[0], values);
+  const fill = (values: Partial<AddDevice['devicesToAdd'][number]>) => Object.assign(component.devicesToAdd[0], { kind: 'device', ...values });
 
   async function render() {
     fixture.changeDetectorRef.detectChanges();
@@ -319,6 +323,7 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
     http = TestBed.inject(HttpTestingController);
     notify = TestBed.inject(NotificationService);
     vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    component.devicesToAdd[0].kind = 'device';
     await fixture.whenStable();
   });
 
@@ -337,8 +342,8 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
     expect(notify.toast()?.message).toBe('Device #1: Device Type required.');
   });
 
-  it('marks Serial Number as required except for Bag and SIM Line', async () => {
-    const cases: [string, boolean][] = [['', true], ['Mobile', true], ['Laptop', true], ['Bag', false], ['sim line', false]];
+  it('marks Serial Number as required except for Bag', async () => {
+    const cases: [string, boolean][] = [['', true], ['Tablet', true], ['Laptop', true], ['Bag', false], ['bag', false]];
     for (const [type, required] of cases) {
       fill({ deviceType: type });
       await render();
@@ -346,15 +351,15 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
     }
   });
 
-  it('blocks Save for a Mobile without serial, but saves a SIM Line without one', async () => {
-    fill({ deviceName: 'Phone', deviceType: 'Mobile', serialNumber: '   ' });
+  it('blocks Save for a Tablet without serial, but saves a Bag without one', async () => {
+    fill({ deviceName: 'Tab', deviceType: 'Tablet', serialNumber: '   ' });
     component.saveDevices();
     await render();
 
     http.expectNone(DEVICES_URL);
-    expect(fieldErrors()).toEqual(['Serial Number is required for Mobile.']);
+    expect(fieldErrors()).toEqual(['Serial Number is required for Tablet.']);
 
-    fill({ deviceType: 'SIM Line' });
+    fill({ deviceType: 'Bag' });
     component.saveDevices();
     http.expectOne(DEVICES_URL).flush({ deviceCode: 'DEV-0001' });
   });
@@ -416,5 +421,238 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
 
     expect(component.devicesToAdd[0].screenSizeInches).toBe(14);
     expect(notify.toast()?.message).toBe('System info loaded successfully');
+  });
+});
+
+describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
+  let fixture: ComponentFixture<AddDevice>;
+  let component: AddDevice;
+  let http: HttpTestingController;
+  let notify: NotificationService;
+  let el: HTMLElement;
+
+  const cards = () => Array.from(el.querySelectorAll<HTMLElement>('.device-card'));
+  const kindCards = (card: HTMLElement) => Array.from(card.querySelectorAll<HTMLButtonElement>('.kind-card'));
+  const fieldErrors = (card: HTMLElement) => Array.from(card.querySelectorAll('.field-error')).map(e => e.textContent!.trim());
+  const sentForm = () => http.expectOne(DEVICES_URL);
+
+  async function choose(card: HTMLElement, title: 'SIM Line' | 'Mobile Phone' | 'Device') {
+    kindCards(card).find(b => b.querySelector('.kind-title')!.textContent!.trim() === title)!.click();
+    await fixture.whenStable();
+  }
+
+  function type(input: HTMLInputElement | HTMLSelectElement, value: string) {
+    input.value = value;
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input'));
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AddDevice],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AddDevice);
+    component = fixture.componentInstance;
+    el = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    notify = TestBed.inject(NotificationService);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  it('shows the three choice cards and no form until one is chosen', () => {
+    const titles = kindCards(cards()[0]).map(b => b.querySelector('.kind-title')!.textContent!.trim());
+
+    expect(titles).toEqual(['SIM Line', 'Mobile Phone', 'Device']);
+    expect(cards()[0].querySelector('input[placeholder="Enter Serial Number"]')).toBeNull();
+    expect(cards()[0].querySelector('textarea')).toBeNull();
+  });
+
+  it('blocks Save while a device has no choice', () => {
+    component.saveDevices();
+
+    http.expectNone(DEVICES_URL);
+    expect(notify.toast()?.message).toBe('Device #1: choose SIM Line, Mobile Phone or Device.');
+  });
+
+  it('gives each device of a multi-device submit its own choice', async () => {
+    el.querySelector<HTMLButtonElement>('.add-device-line-btn')!.click();
+    el.querySelector<HTMLButtonElement>('.add-device-line-btn')!.click();
+    await fixture.whenStable();
+
+    await choose(cards()[0], 'SIM Line');
+    await choose(cards()[1], 'Mobile Phone');
+    await choose(cards()[2], 'Device');
+
+    expect(component.devicesToAdd.map(d => [d.kind, d.deviceType])).toEqual([['sim', 'SIM Line'], ['mobile', 'Mobile'], ['device', '']]);
+    expect(cards()[0].querySelector('input[placeholder="e.g. 010 1234 5678"]')).not.toBeNull();
+    expect(cards()[1].querySelector('input[placeholder="15 digits"]')).not.toBeNull();
+    expect(cards()[2].querySelector('input[placeholder="Enter Serial Number"]')).not.toBeNull();
+  });
+
+  it('can go back to the choice cards with Change', async () => {
+    await choose(cards()[0], 'Mobile Phone');
+
+    el.querySelector<HTMLButtonElement>('.change-kind-btn')!.click();
+    await fixture.whenStable();
+
+    expect(kindCards(cards()[0]).length).toBe(3);
+  });
+
+  it('offers no SIM Line or Mobile type in the Device form', async () => {
+    await choose(cards()[0], 'Device');
+
+    const options = Array.from(cards()[0].querySelectorAll<HTMLOptionElement>('select option')).map(o => o.textContent!.trim());
+
+    expect(options).toContain('Laptop');
+    expect(options).not.toContain('Mobile');
+    expect(options).not.toContain('SIM Line');
+  });
+
+  describe('SIM Line', () => {
+    beforeEach(async () => choose(cards()[0], 'SIM Line'));
+
+    const phoneInput = () => cards()[0].querySelector<HTMLInputElement>('input[placeholder="e.g. 010 1234 5678"]')!;
+
+    it('has no serial, IMEI, RAM, CPU or storage fields', () => {
+      const labels = Array.from(cards()[0].querySelectorAll('label')).map(l => l.textContent!.replace('*', '').trim());
+
+      expect(labels).toEqual(expect.arrayContaining(['Carrier', 'Phone Number', 'Notes', 'Internal Notes', 'Initial Status']));
+      for (const hidden of ['Serial Number', 'IMEI', 'RAM', 'CPU', 'Storage 1', 'Device Type']) expect(labels).not.toContain(hidden);
+      expect(Array.from(cards()[0].querySelectorAll('option')).map(o => o.textContent!.trim()))
+        .toEqual(expect.arrayContaining(['Vodafone', 'Orange', 'Etisalat', 'WE']));
+    });
+
+    it('requires Carrier and Phone Number, but not a name', async () => {
+      component.saveDevices();
+      fixture.changeDetectorRef.detectChanges();
+      await fixture.whenStable();
+
+      http.expectNone(DEVICES_URL);
+      expect(fieldErrors(cards()[0])).toEqual(['Carrier is required.', 'Phone Number is required.']);
+      expect(notify.toast()?.message).toBe('Device #1 (SIM Line): Carrier, Phone Number required.');
+    });
+
+    it.each(['0101234567', '01312345678', '+201012345678', '0101234567x'])('rejects %s as an Egyptian mobile number', async phone => {
+      type(phoneInput(), phone);
+      await fixture.whenStable();
+
+      expect(fieldErrors(cards()[0])).toEqual(['Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.']);
+
+      component.devicesToAdd[0].simCarrier = 'WE';
+      component.saveDevices();
+      http.expectNone(DEVICES_URL);
+    });
+
+    it('sends the type, carrier and the number without spaces or dashes, and suggests the generated name', async () => {
+      type(cards()[0].querySelector('select')!, 'Orange');
+      type(phoneInput(), '012 3456-7890');
+      await fixture.whenStable();
+
+      expect(cards()[0].querySelector('.hint-text')!.textContent).toContain('Orange - 01234567890');
+
+      component.saveDevices();
+      const body = sentForm().request.body as FormData;
+      expect(body.get('DeviceType')).toBe('SIM Line');
+      expect(body.get('SimCarrier')).toBe('Orange');
+      expect(body.get('PhoneNumber')).toBe('01234567890');
+      expect(body.get('DeviceName')).toBe('');
+      expect(body.get('SerialNumber')).toBe('');
+      expect(body.get('Ram')).toBe('');
+    });
+  });
+
+  describe('Mobile Phone', () => {
+    beforeEach(async () => choose(cards()[0], 'Mobile Phone'));
+
+    const imeiInput = () => cards()[0].querySelector<HTMLInputElement>('input[placeholder="15 digits"]')!;
+
+    it('has IMEI instead of a serial, and optional RAM and Storage', () => {
+      const labels = Array.from(cards()[0].querySelectorAll('label')).map(l => l.textContent!.trim());
+
+      expect(labels).toEqual(expect.arrayContaining(['Device Name *', 'Brand *', 'Model *', 'IMEI *', 'RAM (Optional)', 'Storage (Optional)', 'Device Image']));
+      expect(labels.some(l => l.startsWith('Serial Number'))).toBe(false);
+      expect(labels.some(l => l.startsWith('Device Type'))).toBe(false);
+    });
+
+    it('requires Brand, Model and IMEI', async () => {
+      component.devicesToAdd[0].deviceName = 'Phone';
+      component.saveDevices();
+      fixture.changeDetectorRef.detectChanges();
+      await fixture.whenStable();
+
+      http.expectNone(DEVICES_URL);
+      expect(fieldErrors(cards()[0])).toEqual(['IMEI is required.', 'Brand is required for Mobile.', 'Model is required for Mobile.']);
+      expect(notify.toast()?.message).toBe('Device #1 (Mobile): Brand, Model, IMEI required.');
+    });
+
+    it.each(['35123456789012', '3512345678901234', '35123456789012A'])('rejects %s as an IMEI', async imei => {
+      type(imeiInput(), imei);
+      await fixture.whenStable();
+
+      expect(fieldErrors(cards()[0])).toEqual(['IMEI must be exactly 15 digits.']);
+    });
+
+    it('sends the IMEI without spaces, type Mobile and no serial', async () => {
+      Object.assign(component.devicesToAdd[0], { deviceName: 'Sales phone', brand: 'Samsung', model: 'A55', ram: '8 GB', storage1: '256 GB' });
+      type(imeiInput(), '35 123456 789012 3');
+      await fixture.whenStable();
+
+      component.saveDevices();
+      const body = sentForm().request.body as FormData;
+      expect(body.get('DeviceType')).toBe('Mobile');
+      expect(body.get('ImeiSerial')).toBe('351234567890123');
+      expect(body.get('SerialNumber')).toBe('');
+      expect(body.get('Model')).toBe('A55');
+      expect(body.get('Storage')).toBe('256 GB');
+    });
+  });
+
+  describe('Device accessories', () => {
+    beforeEach(async () => choose(cards()[0], 'Device'));
+
+    const checkbox = (name: string) =>
+      Array.from(cards()[0].querySelectorAll<HTMLLabelElement>('.checkbox-item')).find(l => l.textContent!.trim() === name)!.querySelector('input')!;
+    const serialInput = (name: string) => cards()[0].querySelector<HTMLInputElement>(`input[placeholder="${name} serial (optional)"]`);
+
+    it('offers Headphone next to Printer and Scanner', () => {
+      const names = Array.from(cards()[0].querySelectorAll('.checkbox-item')).map(l => l.textContent!.trim());
+      expect(names).toEqual(['Printer', 'Scanner', 'Headphone']);
+    });
+
+    it('shows a Serial Number input under a checked accessory and clears it when unchecked', async () => {
+      expect(serialInput('Headphone')).toBeNull();
+
+      checkbox('Headphone').click();
+      await fixture.whenStable();
+      type(serialInput('Headphone')!, 'HP-1');
+      expect(component.devicesToAdd[0].headphoneSerial).toBe('HP-1');
+
+      checkbox('Headphone').click();
+      await fixture.whenStable();
+      expect(serialInput('Headphone')).toBeNull();
+      expect(component.devicesToAdd[0].headphoneSerial).toBe('');
+    });
+
+    it('sends the serial of checked accessories and none for unchecked ones', async () => {
+      Object.assign(component.devicesToAdd[0], { deviceName: 'Bag', deviceType: 'Bag' });
+      checkbox('Printer').click();
+      checkbox('Headphone').click();
+      await fixture.whenStable();
+      type(serialInput('Printer')!, '  PR-7 ');
+      component.devicesToAdd[0].scannerSerial = 'stale'; // not checked: must not be sent
+
+      component.saveDevices();
+      const body = sentForm().request.body as FormData;
+      expect(body.get('Printer')).toBe('true');
+      expect(body.get('PrinterSerial')).toBe('PR-7');
+      expect(body.get('Scanner')).toBe('false');
+      expect(body.get('ScannerSerial')).toBe('');
+      expect(body.get('Headphone')).toBe('true');
+      expect(body.get('HeadphoneSerial')).toBe('');
+    });
   });
 });

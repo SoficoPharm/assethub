@@ -27,23 +27,70 @@ export function serialInUseMessage(result: SerialCheckResult): string {
 }
 
 /** Fields whose requirement depends on the device type. Mirrors the API rules. */
-export type RequiredDeviceField = 'Device Type' | 'Serial Number' | 'RAM' | 'Storage' | 'CPU';
+export type RequiredDeviceField =
+  | 'Device Type' | 'Serial Number' | 'RAM' | 'Storage' | 'CPU'
+  | 'Brand' | 'Model' | 'IMEI' | 'Carrier' | 'Phone Number';
+
+export const SIM_LINE_TYPE = 'SIM Line';
+export const MOBILE_TYPE = 'Mobile';
+
+export const SIM_CARRIERS = ['Vodafone', 'Orange', 'Etisalat', 'WE'];
+
+/** Which Add/Edit form a device uses: SIM Line and Mobile have their own; everything else is a "Device". */
+export type DeviceFormKind = 'sim' | 'mobile' | 'device';
 
 /** Device types (case-insensitive) that need RAM, Storage and CPU. */
 const TYPES_REQUIRING_HARDWARE = ['laptop', 'desktop'];
 
-/** Device types (case-insensitive) that may be saved without a serial number. */
-const TYPES_WITHOUT_SERIAL = ['bag', 'sim line'];
+/** Device types (case-insensitive) that may be saved without a serial number. A Mobile has an IMEI instead. */
+const TYPES_WITHOUT_SERIAL = ['bag', 'sim line', 'mobile'];
 
 const normalizeType = (deviceType: string | null | undefined) => (deviceType ?? '').trim().toLowerCase();
+
+export function formKindForType(deviceType: string | null | undefined): DeviceFormKind {
+  const type = normalizeType(deviceType);
+  if (type === SIM_LINE_TYPE.toLowerCase()) return 'sim';
+  if (type === MOBILE_TYPE.toLowerCase()) return 'mobile';
+  return 'device';
+}
 
 export function requiresHardware(deviceType: string | null | undefined): boolean {
   return TYPES_REQUIRING_HARDWARE.includes(normalizeType(deviceType));
 }
 
-/** Every type except Bag and SIM Line needs a serial (also while no type is chosen yet). */
+/** Every type except Bag, SIM Line and Mobile needs a serial (also while no type is chosen yet). */
 export function requiresSerial(deviceType: string | null | undefined): boolean {
   return !TYPES_WITHOUT_SERIAL.includes(normalizeType(deviceType));
+}
+
+/** Same rule as the API: whitespace removed; '' means "no IMEI". */
+export function normalizeImei(imei: string | null | undefined): string {
+  return (imei ?? '').replace(/\s+/g, '');
+}
+
+/** Same rule as the API: spaces and dashes removed; '' means "no number". */
+export function normalizePhoneNumber(phoneNumber: string | null | undefined): string {
+  return (phoneNumber ?? '').replace(/[\s-]+/g, '');
+}
+
+/** IMEI format, checked once one is typed (a missing IMEI is reported as a missing field). Returns '' when valid. */
+export function imeiFormatError(imei: string | null | undefined): string {
+  const value = normalizeImei(imei);
+  return !value || /^\d{15}$/.test(value) ? '' : 'IMEI must be exactly 15 digits.';
+}
+
+/** Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015. Returns '' when valid or empty. */
+export function phoneNumberFormatError(phoneNumber: string | null | undefined): string {
+  const value = normalizePhoneNumber(phoneNumber);
+  return !value || /^01[0125]\d{8}$/.test(value)
+    ? ''
+    : 'Enter a valid Egyptian mobile number: 11 digits starting with 010, 011, 012 or 015.';
+}
+
+/** The name the API gives a SIM Line saved without one. */
+export function simLineDefaultName(carrier: string | null | undefined, phoneNumber: string | null | undefined): string {
+  const number = normalizePhoneNumber(phoneNumber);
+  return carrier && number ? `${carrier} - ${number}` : '';
 }
 
 /** For Laptop/Desktop hardware, "N/A" is not a value. */
@@ -59,13 +106,34 @@ export interface RequiredDeviceValues {
   /** The value sent as Storage (Storage 1, else Storage 2). */
   storage: string | null | undefined;
   cpu: string | null | undefined;
+  /** Mobile only. */
+  brand?: string | null;
+  model?: string | null;
+  imeiSerial?: string | null;
+  /** SIM Line only. */
+  simCarrier?: string | null;
+  phoneNumber?: string | null;
 }
 
 /** The required fields that are still empty for this device's type. */
 export function missingDeviceFields(values: RequiredDeviceValues): RequiredDeviceField[] {
   const missing: RequiredDeviceField[] = [];
+  const kind = formKindForType(values.deviceType);
 
   if (!values.deviceType?.trim()) missing.push('Device Type');
+
+  if (kind === 'sim') {
+    if (!values.simCarrier?.trim()) missing.push('Carrier');
+    if (!normalizePhoneNumber(values.phoneNumber)) missing.push('Phone Number');
+    return missing;
+  }
+
+  if (kind === 'mobile') {
+    if (!isRealValue(values.brand)) missing.push('Brand');
+    if (!isRealValue(values.model)) missing.push('Model');
+    if (!normalizeImei(values.imeiSerial)) missing.push('IMEI');
+  }
+
   if (requiresSerial(values.deviceType) && !normalizeSerial(values.serialNumber)) missing.push('Serial Number');
 
   if (requiresHardware(values.deviceType)) {
@@ -81,6 +149,8 @@ export function missingDeviceFields(values: RequiredDeviceValues): RequiredDevic
 export function missingFieldMessage(field: RequiredDeviceField, deviceType: string): string {
   if (field === 'Device Type') return 'Device Type is required.';
   if (field === 'Serial Number') return `Serial Number is required for ${deviceType || 'this device type'}.`;
+  if (field === 'Carrier' || field === 'Phone Number' || field === 'IMEI') return `${field} is required.`;
+  if (field === 'Brand' || field === 'Model') return `${field} is required for ${deviceType}.`;
   return `${field} is required for ${deviceType} (N/A is not accepted).`;
 }
 
@@ -127,11 +197,20 @@ export interface DeviceRow {
   screenSizeInches?: number | null;
   printer?: boolean;
   scanner?: boolean;
+  headphone?: boolean;
+  printerSerial?: string | null;
+  scannerSerial?: string | null;
+  headphoneSerial?: string | null;
+
+  simCarrier?: string | null;
+  phoneNumber?: string | null;
 
   status: DeviceStatus;
   notes: string;
   internalNotes?: string;
   assignedUser: string;
+  /** EmployeeId of the assigned employee; null when not assigned. */
+  employeeId?: string | null;
   initials: string;
   imageUrl?: string;
 }
@@ -158,12 +237,26 @@ export interface CreateDeviceRequest {
   screenSizeInches?: number | null;
   printer?: boolean;
   scanner?: boolean;
+  headphone?: boolean;
+  /** null while the accessory is unchecked. */
+  printerSerial?: string | null;
+  scannerSerial?: string | null;
+  headphoneSerial?: string | null;
+
+  /** SIM Line only. */
+  simCarrier?: string;
+  phoneNumber?: string;
 
   status: string;
   notes: string;
   internalNotes?: string;
   imageUrl?: string;
   imageFile?: File | null;
+}
+
+/** An accessory's serial to send: the trimmed value while checked, otherwise null. */
+export function accessorySerial(checked: boolean, serial: string | null | undefined): string | null {
+  return checked ? (serial ?? '').trim() || null : null;
 }
 
 @Injectable({ providedIn: 'root' })
@@ -195,6 +288,14 @@ export class DevicesService {
     formData.append('ScreenSizeInches', data.screenSizeInches === null || data.screenSizeInches === undefined ? '' : String(data.screenSizeInches));
     formData.append('Printer', String(data.printer ?? false));
     formData.append('Scanner', String(data.scanner ?? false));
+    formData.append('Headphone', String(data.headphone ?? false));
+    // An empty multipart value is bound as null by the API.
+    formData.append('PrinterSerial', data.printerSerial ?? '');
+    formData.append('ScannerSerial', data.scannerSerial ?? '');
+    formData.append('HeadphoneSerial', data.headphoneSerial ?? '');
+
+    formData.append('SimCarrier', data.simCarrier ?? '');
+    formData.append('PhoneNumber', data.phoneNumber ?? '');
 
     formData.append('Status', data.status ?? 'Available');
     formData.append('Notes', data.notes ?? '');
