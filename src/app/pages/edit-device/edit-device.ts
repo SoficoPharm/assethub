@@ -5,18 +5,23 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { finalize } from 'rxjs';
+import { SIM_PLAN_TYPES, SimPlan, SimPlanType, SimPlansService, simPlanLabel } from '../../services/sim-plans.service';
 import {
   CreateDeviceRequest,
   DeviceFormKind,
   DeviceStatus,
   DevicesService,
   EDITABLE_DEVICE_STATUSES,
-  MOBILE_TYPE,
+  KIND_TYPES,
   RequiredDeviceField,
   SIM_CARRIERS,
-  SIM_LINE_TYPE,
+  USB_FLASH_CAPACITIES,
+  USB_FLASH_TYPE,
   accessorySerial,
   formKindForType,
+  hasImeiField,
+  hasSerialField,
+  hasSimFields,
   imeiFormatError,
   missingDeviceFields,
   missingFieldMessage,
@@ -28,10 +33,14 @@ import {
   requiresSerial,
   screenSizeError,
   serialInUseMessage,
-  simLineDefaultName
+  simLineDefaultName,
+  usbFlashDefaultName,
+  usbModemDefaultName
 } from '../../services/devices.service';
 
-const KIND_TITLES: Record<DeviceFormKind, string> = { sim: 'SIM Line', mobile: 'Mobile Phone', device: 'Device' };
+const KIND_TITLES: Record<DeviceFormKind, string> = {
+  sim: 'SIM Line', mobile: 'Mobile Phone', tablet: 'Tablet', usbFlash: 'USB Flash', usbModem: 'USB Modem', device: 'Device'
+};
 
 @Component({
   selector: 'app-edit-device',
@@ -68,6 +77,9 @@ export class EditDevice implements OnInit {
   headphoneSerial = '';
   simCarrier = '';
   phoneNumber = '';
+  simPlanId: number | null = null;
+  /** The plan the SIM had when loaded: it stays selectable even if it is now inactive. */
+  currentPlanId: number | null = null;
   status: DeviceStatus = 'Available';
 
   /** The form matching the device's type, decided when it loads. */
@@ -93,11 +105,93 @@ export class EditDevice implements OnInit {
   /** Set after a save attempt: missing required fields are highlighted. */
   showRequiredErrors = false;
 
-  readonly simCarriers = SIM_CARRIERS;
+  private readonly simPlansService = inject(SimPlansService);
 
-  /** Types for the "Device" form. SIM Line and Mobile have their own forms. */
-  deviceTypes = ['Laptop', 'Tablet', 'Desktop', 'Bag'];
-  brands = ['Apple', 'Samsung', 'Lenovo', 'Dell', 'HP', 'Vodafone', 'Orange', 'Etisalat'];
+  readonly simCarriers = SIM_CARRIERS;
+  readonly planTypes = SIM_PLAN_TYPES;
+
+  /** All SIM plans, loaded for SIM Lines only. */
+  simPlans: SimPlan[] = [];
+
+  showAddPlan = false;
+  newPlanName = '';
+  newPlanType: SimPlanType = 'Voice';
+  addingPlan = false;
+
+  /** The Device and SIM Line forms have a serial field (Mobile has an IMEI instead). */
+  get hasSerialField(): boolean {
+    return hasSerialField(this.formKind);
+  }
+
+  /** Active plans of the chosen carrier, plus the SIM's own plan even if it is now inactive. */
+  get planOptions(): SimPlan[] {
+    return this.simCarrier
+      ? this.simPlans.filter(p => p.carrier === this.simCarrier && (p.isActive || p.id === this.currentPlanId))
+      : [];
+  }
+
+  planLabel(plan: SimPlan): string {
+    return simPlanLabel(plan) + (plan.isActive ? '' : ' (inactive)');
+  }
+
+  private loadSimPlans(): void {
+    this.simPlansService.getSimPlans().subscribe({
+      next: plans => {
+        this.simPlans = plans ?? [];
+        this.cdr.detectChanges();
+      },
+      error: err => this.notify.apiError(err, 'Could not load SIM plans.')
+    });
+  }
+
+  /** A plan belongs to one carrier, so changing the carrier clears it. */
+  onCarrierChange(): void {
+    this.simPlanId = null;
+    this.closeAddPlan();
+  }
+
+  openAddPlan(): void {
+    this.showAddPlan = true;
+    this.newPlanName = '';
+    this.newPlanType = 'Voice';
+  }
+
+  closeAddPlan(): void {
+    this.showAddPlan = false;
+    this.newPlanName = '';
+  }
+
+  /** Quick add: creates a plan of the chosen carrier through the API and selects it. */
+  addPlan(): void {
+    const name = this.newPlanName.trim();
+    if (!name || !this.simCarrier || this.addingPlan) return;
+
+    this.addingPlan = true;
+
+    this.simPlansService.createSimPlan({ name, carrier: this.simCarrier, planType: this.newPlanType, details: null, isActive: true })
+      .pipe(finalize(() => {
+        this.addingPlan = false;
+        this.cdr.detectChanges();
+      }))
+      .subscribe({
+        next: plan => {
+          this.simPlans = [...this.simPlans, plan];
+          this.simPlanId = plan.id;
+          this.closeAddPlan();
+          this.notify.success(`Plan ${plan.name} added`);
+        },
+        error: err => this.notify.apiError(err, 'Failed to add the plan.')
+      });
+  }
+
+  /** USB Flash capacities (stored as Storage); "+ Add" appends to this list. */
+  capacityOptions = [...USB_FLASH_CAPACITIES];
+  showAddCapacity = false;
+  newCapacity = '';
+
+  /** Types for the "Device" form. SIM Line, Mobile, Tablet, USB Flash and USB Modem have their own forms. */
+  deviceTypes = ['Laptop', 'Desktop', 'Bag'];
+  brands = ['Apple', 'Samsung', 'Lenovo', 'Dell', 'HP', 'Huawei', 'ZTE', 'Kingston', 'SanDisk', 'Vodafone', 'Orange', 'Etisalat'];
   ramOptions = ['N/A', '4 GB', '8 GB', '16 GB', '32 GB'];
   storageOptions = ['N/A', '128 GB', '256 GB', '512 GB', '1 TB'];
 
@@ -154,17 +248,47 @@ export class EditDevice implements OnInit {
     });
   }
 
-  /** Mobile: IMEI must be 15 digits. */
+  /** Mobile, Tablet, USB Modem: an IMEI, when given, must be 15 digits. */
   get imeiError(): string {
-    return this.formKind === 'mobile' ? imeiFormatError(this.imeiSerial) : '';
+    return hasImeiField(this.formKind) ? imeiFormatError(this.imeiSerial) : '';
   }
 
-  /** SIM Line: valid Egyptian mobile number. */
+  /** SIM Line, USB Modem: valid Egyptian mobile number. */
   get phoneNumberError(): string {
-    return this.formKind === 'sim' ? phoneNumberFormatError(this.phoneNumber) : '';
+    return hasSimFields(this.formKind) ? phoneNumberFormatError(this.phoneNumber) : '';
   }
 
-  get simDefaultName(): string {
+  /** SIM Line and USB Modem: carrier, phone number and plan. */
+  get hasSimFields(): boolean {
+    return hasSimFields(this.formKind);
+  }
+
+  /** SIM Line, USB Modem and USB Flash get a generated name when it is left empty. */
+  get nameIsOptional(): boolean {
+    return this.formKind === 'sim' || this.formKind === 'usbModem' || this.formKind === 'usbFlash';
+  }
+
+  /** How the generated name is built, shown before its fields are filled. */
+  get defaultNamePattern(): string {
+    if (this.formKind === 'usbModem') return 'Carrier Modem - Phone Number';
+    if (this.formKind === 'usbFlash') return 'Brand Capacity Flash';
+    return 'Carrier - Phone Number';
+  }
+
+  /** "+ Add" next to Capacity: adds the value to the list and selects it. */
+  addCapacity(): void {
+    const value = this.newCapacity.trim();
+    if (!value) return;
+    if (!this.capacityOptions.includes(value)) this.capacityOptions.push(value);
+    this.storage1 = value;
+    this.newCapacity = '';
+    this.showAddCapacity = false;
+  }
+
+  /** The name the API generates for an empty name ('' until the fields it uses are filled). */
+  get defaultName(): string {
+    if (this.formKind === 'usbModem') return usbModemDefaultName(this.simCarrier, this.phoneNumber);
+    if (this.formKind === 'usbFlash') return usbFlashDefaultName(this.brand, this.storage1);
     return simLineDefaultName(this.simCarrier, this.phoneNumber);
   }
 
@@ -268,7 +392,10 @@ export class EditDevice implements OnInit {
           this.headphoneSerial = device.headphoneSerial || '';
           this.simCarrier = device.simCarrier || '';
           this.phoneNumber = device.phoneNumber || '';
+          this.simPlanId = device.simPlanId ?? null;
+          this.currentPlanId = this.simPlanId;
           this.formKind = formKindForType(this.deviceType);
+          if (hasSimFields(this.formKind)) this.loadSimPlans();
           this.notes = device.notes || '';
           this.internalNotes = device.internalNotes || '';
           this.imageUrl = device.imageUrl || '';
@@ -319,8 +446,8 @@ export class EditDevice implements OnInit {
   }
 
   saveChanges(): void {
-    // A SIM Line without a name gets "{Carrier} - {Phone Number}".
-    if (this.formKind !== 'sim' && !this.deviceName.trim()) {
+    // SIM Line, USB Modem and USB Flash get a generated name when left empty.
+    if (!this.nameIsOptional && !this.deviceName.trim()) {
       this.notify.error('Please enter device name.');
       return;
     }
@@ -340,7 +467,7 @@ export class EditDevice implements OnInit {
       return;
     }
 
-    if (this.formKind === 'device' && (this.serialError || this.checkingSerial)) {
+    if (this.hasSerialField && (this.serialError || this.checkingSerial)) {
       this.notify.error(this.serialError || 'Still checking the serial number.');
       return;
     }
@@ -368,7 +495,7 @@ export class EditDevice implements OnInit {
         error: (err) => {
           console.error('Update device error:', err);
           this.notify.apiError(err, 'Failed to update device.');
-          if (err?.status === 409 && this.formKind === 'device') this.checkSerial();
+          if (err?.status === 409 && this.hasSerialField) this.checkSerial();
         }
       });
   }
@@ -380,36 +507,59 @@ export class EditDevice implements OnInit {
       internalNotes: this.internalNotes || ''
     };
 
-    if (this.formKind === 'sim') {
-      // No serial, IMEI, hardware, accessories or image.
+    if (this.formKind === 'sim' || this.formKind === 'usbModem') {
+      // A SIM Line has no IMEI, brand or model; neither has hardware, accessories or an image.
+      const modem = this.formKind === 'usbModem';
       return {
         ...common,
         deviceName: this.deviceName.trim(),
-        deviceType: SIM_LINE_TYPE,
-        platform: SIM_LINE_TYPE,
-        brand: '',
-        model: '',
+        deviceType: KIND_TYPES[this.formKind],
+        platform: KIND_TYPES[this.formKind],
+        imeiSerial: modem ? normalizeImei(this.imeiSerial) : '',
+        brand: modem ? this.brand : '',
+        model: modem ? this.model.trim() : '',
         ram: '',
         storage: '',
         simCarrier: this.simCarrier,
-        phoneNumber: normalizePhoneNumber(this.phoneNumber)
+        serialNumber: normalizeSerial(this.serialNumber),
+        phoneNumber: normalizePhoneNumber(this.phoneNumber),
+        simPlanId: this.simPlanId
       };
     }
 
-    if (this.formKind === 'mobile') {
+    if (this.formKind === 'mobile' || this.formKind === 'tablet') {
+      const tablet = this.formKind === 'tablet';
       return {
         ...common,
         deviceName: this.deviceName.trim(),
         imeiSerial: normalizeImei(this.imeiSerial),
-        deviceType: MOBILE_TYPE,
-        platform: this.platform || MOBILE_TYPE,
+        serialNumber: tablet ? normalizeSerial(this.serialNumber) : '',
+        deviceType: KIND_TYPES[this.formKind],
+        platform: this.platform || KIND_TYPES[this.formKind],
         brand: this.brand,
         model: this.model.trim(),
         ram: this.ram || '',
         storage: this.storage1 || '',
         storage1: this.storage1 || '',
+        screenSizeInches: tablet ? this.screenSizeInches : null,
         imageUrl: this.imageUrl || '',
         imageFile: this.imageFile
+      };
+    }
+
+    if (this.formKind === 'usbFlash') {
+      // The capacity is stored as Storage.
+      return {
+        ...common,
+        deviceName: this.deviceName.trim(),
+        serialNumber: normalizeSerial(this.serialNumber),
+        deviceType: USB_FLASH_TYPE,
+        platform: USB_FLASH_TYPE,
+        brand: this.brand,
+        model: '',
+        ram: '',
+        storage: this.storage1,
+        storage1: this.storage1
       };
     }
 
@@ -478,6 +628,7 @@ export class EditDevice implements OnInit {
     if (this.ram && !this.ramOptions.includes(this.ram)) this.ramOptions.push(this.ram);
     if (this.storage1 && !this.storageOptions.includes(this.storage1)) this.storageOptions.push(this.storage1);
     if (this.storage2 && !this.storageOptions.includes(this.storage2)) this.storageOptions.push(this.storage2);
+    if (this.formKind === 'usbFlash' && this.storage1 && !this.capacityOptions.includes(this.storage1)) this.capacityOptions.push(this.storage1);
   }
 
   toggleAddBox(type: 'type' | 'brand' | 'ram' | 'storage'): void {
@@ -500,7 +651,7 @@ export class EditDevice implements OnInit {
     const value = this.newType.trim();
     if (!value) return;
     if (formKindForType(value) !== 'device') {
-      this.notify.error('SIM Lines and Mobile Phones have their own form. Add them from Add Device.');
+      this.notify.error(`${KIND_TITLES[formKindForType(value)]} has its own form. Add it from Add Device.`);
       return;
     }
     if (!this.deviceTypes.includes(value)) this.deviceTypes.push(value);

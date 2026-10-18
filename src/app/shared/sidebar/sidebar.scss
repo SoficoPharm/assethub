@@ -351,3 +351,21 @@
     display: none;
   }
 }
+/* SIM card: a rectangle with a cut corner and a chip. */
+.menu-icon[data-icon='sim-plans']::before {
+  left: 2px;
+  top: 0;
+  width: 10px;
+  height: 13px;
+  border: 1.8px solid #d9e3f0;
+  border-radius: 1px 4px 1px 1px;
+}
+
+.menu-icon[data-icon='sim-plans']::after {
+  left: 5px;
+  top: 6px;
+  width: 5px;
+  height: 4px;
+  border: 1.4px solid #d9e3f0;
+  border-radius: 1px;
+}

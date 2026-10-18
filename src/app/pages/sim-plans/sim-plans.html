@@ -1,0 +1,150 @@
+<section class="sim-plans-page">
+  <div class="page-header">
+    <div class="breadcrumb">Settings <span>›</span> SIM Plans</div>
+    <h1>SIM Plans</h1>
+  </div>
+
+  <div class="page-grid" [class.read-only]="!auth.canEdit()">
+    <div class="card">
+      <h3>All SIM Plans</h3>
+
+      <div class="plan-list">
+        @if (isLoading) {
+          <div class="empty-state">Loading SIM plans...</div>
+        }
+
+        @if (!isLoading && plans.length === 0) {
+          <div class="empty-state">No SIM plans yet.</div>
+        }
+
+        @for (plan of plans; track plan.id) {
+          <div class="plan-row" [class.inactive]="!plan.isActive">
+            <div class="plan-info">
+              <div class="plan-name">
+                {{ plan.name }}
+                <span class="status-badge" [class.active]="plan.isActive">{{ plan.isActive ? 'Active' : 'Inactive' }}</span>
+              </div>
+              <div class="plan-meta-line">
+                <span class="carrier">{{ plan.carrier }}</span>
+                <span class="dot">·</span>
+                <span>{{ plan.planType }}</span>
+              </div>
+              @if (plan.details) {
+                <div class="plan-details">{{ plan.details }}</div>
+              }
+            </div>
+
+            <div class="plan-count">
+              <div class="count-label">SIM lines</div>
+              <div class="count-value">{{ plan.simLinesCount }}</div>
+            </div>
+
+            @if (auth.canEdit()) {
+              <div class="plan-actions">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  title="Edit"
+                  aria-label="Edit"
+                  [disabled]="isSaving || busyId !== null"
+                  (click)="editPlan(plan)"
+                >
+                  ✎
+                </button>
+
+                <button
+                  type="button"
+                  class="text-btn"
+                  [disabled]="isSaving || busyId !== null"
+                  (click)="toggleActive(plan)"
+                >
+                  {{ plan.isActive ? 'Deactivate' : 'Activate' }}
+                </button>
+
+                @if (auth.canDelete()) {
+                  <button
+                    type="button"
+                    class="icon-btn delete"
+                    title="Delete"
+                    aria-label="Delete"
+                    [disabled]="isSaving || busyId !== null"
+                    (click)="deletePlan(plan)"
+                  >
+                    @if (busyId === plan.id) {
+                      ...
+                    } @else {
+                      🗑
+                    }
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+
+    @if (auth.canEdit()) {
+      <div class="card">
+        <h3>{{ editId !== null ? 'Edit SIM Plan' : 'Add SIM Plan' }}</h3>
+
+        <div class="form-group">
+          <label>Plan Name <span>*</span></label>
+          <input
+            type="text"
+            name="name"
+            [(ngModel)]="name"
+            [maxlength]="nameMax"
+            [disabled]="isSaving"
+            placeholder="e.g. Red 500"
+          />
+        </div>
+
+        <div class="form-group">
+          <label>Carrier <span>*</span></label>
+          <select name="carrier" [(ngModel)]="carrier" [disabled]="isSaving">
+            <option value="">Select carrier</option>
+            @for (item of carriers; track item) {
+              <option [value]="item">{{ item }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Plan Type <span>*</span></label>
+          <select name="planType" [(ngModel)]="planType" [disabled]="isSaving">
+            <option value="">Select type</option>
+            @for (item of planTypes; track item) {
+              <option [value]="item">{{ item }}</option>
+            }
+          </select>
+        </div>
+
+        <div class="form-group">
+          <label>Details</label>
+          <textarea
+            name="details"
+            [(ngModel)]="details"
+            [maxlength]="detailsMax"
+            [disabled]="isSaving"
+            placeholder="e.g. 500 minutes, 10 GB, 250 EGP / month"
+          ></textarea>
+        </div>
+
+        <button class="primary-btn" type="button" [disabled]="isSaving" (click)="savePlan()">
+          @if (isSaving) {
+            Saving...
+          } @else {
+            {{ editId !== null ? 'Save Changes' : 'Create Plan' }}
+          }
+        </button>
+
+        @if (editId !== null) {
+          <button class="secondary-btn" type="button" [disabled]="isSaving" (click)="cancelEdit()">
+            Cancel Edit
+          </button>
+        }
+      </div>
+    }
+  </div>
+</section>

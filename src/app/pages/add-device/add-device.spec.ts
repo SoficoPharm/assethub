@@ -10,6 +10,7 @@ import { environment } from '../../../environments/environment';
 
 const DEVICES_URL = `${environment.apiUrl}/Devices`;
 const CHECK_URL = `${environment.apiUrl}/Devices/check-serial`;
+const SIM_PLANS_URL = `${environment.apiUrl}/SimPlans`;
 
 describe('AddDevice serial numbers', () => {
   let fixture: ComponentFixture<AddDevice>;
@@ -99,8 +100,8 @@ describe('AddDevice serial numbers', () => {
     type(serialInputs()[2], 'ABC-1 ');
     await fixture.whenStable();
 
-    // Device Type is required; Tablet also needs the serial these tests are about.
-    component.devicesToAdd.forEach(d => (d.deviceType = 'Tablet'));
+    // Device Type is required; Printer also needs the serial these tests are about.
+    component.devicesToAdd.forEach(d => (d.deviceType = 'Printer'));
     component.saveDevices();
 
     http.expectNone(DEVICES_URL);
@@ -116,8 +117,8 @@ describe('AddDevice serial numbers', () => {
     serialInputs().forEach((input, i) => type(input, `SN-${i + 1}`));
     await fixture.whenStable();
 
-    // Device Type is required; Tablet also needs the serial these tests are about.
-    component.devicesToAdd.forEach(d => (d.deviceType = 'Tablet'));
+    // Device Type is required; Printer also needs the serial these tests are about.
+    component.devicesToAdd.forEach(d => (d.deviceType = 'Printer'));
     component.saveDevices();
 
     // Sequential: the second request is only sent after the first answers.
@@ -146,8 +147,8 @@ describe('AddDevice serial numbers', () => {
     type(serialInputs()[0], ' cl7wnl3 ');
     await fixture.whenStable();
 
-    // Device Type is required; Tablet also needs the serial these tests are about.
-    component.devicesToAdd.forEach(d => (d.deviceType = 'Tablet'));
+    // Device Type is required; Printer also needs the serial these tests are about.
+    component.devicesToAdd.forEach(d => (d.deviceType = 'Printer'));
     component.saveDevices();
 
     const req = http.expectOne(DEVICES_URL);
@@ -343,7 +344,7 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
   });
 
   it('marks Serial Number as required except for Bag', async () => {
-    const cases: [string, boolean][] = [['', true], ['Tablet', true], ['Laptop', true], ['Bag', false], ['bag', false]];
+    const cases: [string, boolean][] = [['', true], ['Printer', true], ['Laptop', true], ['Bag', false], ['bag', false]];
     for (const [type, required] of cases) {
       fill({ deviceType: type });
       await render();
@@ -351,13 +352,13 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
     }
   });
 
-  it('blocks Save for a Tablet without serial, but saves a Bag without one', async () => {
-    fill({ deviceName: 'Tab', deviceType: 'Tablet', serialNumber: '   ' });
+  it('blocks Save for a Printer without serial, but saves a Bag without one', async () => {
+    fill({ deviceName: 'HQ printer', deviceType: 'Printer', serialNumber: '   ' });
     component.saveDevices();
     await render();
 
     http.expectNone(DEVICES_URL);
-    expect(fieldErrors()).toEqual(['Serial Number is required for Tablet.']);
+    expect(fieldErrors()).toEqual(['Serial Number is required for Printer.']);
 
     fill({ deviceType: 'Bag' });
     component.saveDevices();
@@ -373,7 +374,7 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
     expect(fieldErrors()).toEqual(['CPU is required for Laptop (N/A is not accepted).', 'RAM is required for Laptop (N/A is not accepted).']);
     expect(notify.toast()?.message).toBe('Device #1 (Laptop): RAM, CPU required.');
 
-    fill({ deviceType: 'Tablet' });
+    fill({ deviceType: 'Printer' });
     component.saveDevices();
     const req = http.expectOne(DEVICES_URL);
     expect((req.request.body as FormData).get('Ram')).toBe('N/A');
@@ -463,10 +464,10 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
 
   afterEach(() => http.verify());
 
-  it('shows the three choice cards and no form until one is chosen', () => {
+  it('shows the six choice cards and no form until one is chosen', () => {
     const titles = kindCards(cards()[0]).map(b => b.querySelector('.kind-title')!.textContent!.trim());
 
-    expect(titles).toEqual(['SIM Line', 'Mobile Phone', 'Device']);
+    expect(titles).toEqual(['SIM Line', 'Mobile Phone', 'Tablet', 'USB Flash', 'USB Modem', 'Device']);
     expect(cards()[0].querySelector('input[placeholder="Enter Serial Number"]')).toBeNull();
     expect(cards()[0].querySelector('textarea')).toBeNull();
   });
@@ -475,7 +476,7 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
     component.saveDevices();
 
     http.expectNone(DEVICES_URL);
-    expect(notify.toast()?.message).toBe('Device #1: choose SIM Line, Mobile Phone or Device.');
+    expect(notify.toast()?.message).toBe('Device #1: choose what to add first.');
   });
 
   it('gives each device of a multi-device submit its own choice', async () => {
@@ -484,6 +485,7 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
     await fixture.whenStable();
 
     await choose(cards()[0], 'SIM Line');
+    http.expectOne(SIM_PLANS_URL).flush([]);
     await choose(cards()[1], 'Mobile Phone');
     await choose(cards()[2], 'Device');
 
@@ -499,7 +501,7 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
     el.querySelector<HTMLButtonElement>('.change-kind-btn')!.click();
     await fixture.whenStable();
 
-    expect(kindCards(cards()[0]).length).toBe(3);
+    expect(kindCards(cards()[0]).length).toBe(6);
   });
 
   it('offers no SIM Line or Mobile type in the Device form', async () => {
@@ -513,11 +515,14 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
   });
 
   describe('SIM Line', () => {
-    beforeEach(async () => choose(cards()[0], 'SIM Line'));
+    beforeEach(async () => {
+      await choose(cards()[0], 'SIM Line');
+      http.expectOne(SIM_PLANS_URL).flush([]);
+    });
 
     const phoneInput = () => cards()[0].querySelector<HTMLInputElement>('input[placeholder="e.g. 010 1234 5678"]')!;
 
-    it('has no serial, IMEI, RAM, CPU or storage fields', () => {
+    it('has no IMEI, RAM, CPU or storage fields', () => {
       const labels = Array.from(cards()[0].querySelectorAll('label')).map(l => l.textContent!.replace('*', '').trim());
 
       expect(labels).toEqual(expect.arrayContaining(['Carrier', 'Phone Number', 'Notes', 'Internal Notes', 'Initial Status']));
@@ -653,6 +658,330 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
       expect(body.get('ScannerSerial')).toBe('');
       expect(body.get('Headphone')).toBe('true');
       expect(body.get('HeadphoneSerial')).toBe('');
+    });
+  });
+});
+
+describe('AddDevice SIM Line plan and serial (Phase 5)', () => {
+  let fixture: ComponentFixture<AddDevice>;
+  let component: AddDevice;
+  let http: HttpTestingController;
+  let el: HTMLElement;
+
+  const PLANS = [
+    { id: 1, name: 'Red 500', carrier: 'Vodafone', planType: 'Voice & Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 },
+    { id: 2, name: 'Old Red', carrier: 'Vodafone', planType: 'Voice', details: null, isActive: false, createdAt: '', simLinesCount: 4 },
+    { id: 3, name: 'Go 30', carrier: 'Orange', planType: 'Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 }
+  ];
+
+  const card = () => el.querySelector<HTMLElement>('.device-card')!;
+  const selects = () => Array.from(card().querySelectorAll<HTMLSelectElement>('select'));
+  const carrierSelect = () => selects()[0];
+  const planSelect = () => selects()[1];
+  const planOptions = () => Array.from(planSelect().options).map(o => o.textContent!.trim());
+  const serialInput = () => card().querySelector<HTMLInputElement>('input[placeholder="Printed on the SIM card"]')!;
+
+  function type(input: HTMLInputElement | HTMLSelectElement, value: string) {
+    input.value = value;
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input'));
+  }
+
+  async function chooseCarrier(carrier: string) {
+    type(carrierSelect(), carrier);
+    await fixture.whenStable();
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AddDevice],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AddDevice);
+    component = fixture.componentInstance;
+    el = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await fixture.whenStable();
+
+    Array.from(card().querySelectorAll<HTMLButtonElement>('.kind-card')).find(b => b.textContent!.includes('SIM Line'))!.click();
+    http.expectOne(SIM_PLANS_URL).flush(PLANS);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  it('disables the Plan dropdown until a carrier is chosen', () => {
+    expect(planSelect().disabled).toBe(true);
+    expect(planOptions()).toEqual(['Choose a carrier first']);
+  });
+
+  it('lists only the active plans of the chosen carrier as "Name — Type"', async () => {
+    await chooseCarrier('Vodafone');
+
+    expect(planSelect().disabled).toBe(false);
+    expect(planOptions()).toEqual(['No plan', 'Red 500 — Voice & Data']);
+
+    await chooseCarrier('Orange');
+    expect(planOptions()).toEqual(['No plan', 'Go 30 — Data']);
+  });
+
+  it('clears the plan when the carrier changes', async () => {
+    await chooseCarrier('Vodafone');
+    component.devicesToAdd[0].simPlanId = 1;
+
+    await chooseCarrier('Orange');
+
+    expect(component.devicesToAdd[0].simPlanId).toBeNull();
+  });
+
+  it('sends the chosen plan and the normalized SIM serial', async () => {
+    await chooseCarrier('Vodafone');
+    type(planSelect(), planSelect().options[1].value);
+    type(card().querySelector<HTMLInputElement>('input[placeholder="e.g. 010 1234 5678"]')!, '01012345678');
+    type(serialInput(), ' 8920 01ab ');
+    await fixture.whenStable();
+
+    component.saveDevices();
+    const req = http.expectOne(DEVICES_URL);
+    const body = req.request.body as FormData;
+    expect(body.get('SimPlanId')).toBe('1');
+    expect(body.get('SerialNumber')).toBe('8920 01AB');
+    req.flush({ deviceCode: 'DEV-0100' });
+  });
+
+  it('checks the SIM serial on blur like other serials', () => {
+    type(serialInput(), 'abc123');
+    serialInput().dispatchEvent(new Event('blur'));
+
+    http.expectOne(r => r.url === CHECK_URL && r.params.get('serial') === 'ABC123')
+      .flush({ exists: true, deviceCode: 'DEV-0002', deviceName: 'Laptop' });
+
+    expect(Array.from(card().querySelectorAll('.field-error')).map(e => e.textContent!.trim())).toEqual(['Already used by DEV-0002 - Laptop']);
+    expect(el.querySelector<HTMLButtonElement>('button.primary-btn')!.disabled).toBe(true);
+  });
+
+  it('quick-adds a plan of the selected carrier and selects it', async () => {
+    await chooseCarrier('Orange');
+    Array.from(card().querySelectorAll<HTMLButtonElement>('.add-mini-btn')).find(b => b.textContent!.includes('+ Add'))!.click();
+    await fixture.whenStable();
+
+    expect(card().querySelector('.inline-add-box .hint-text')!.textContent!.trim()).toBe('New Orange plan');
+    type(card().querySelector<HTMLInputElement>('input[name="newPlanName"]')!, ' Go 60 ');
+    type(card().querySelector<HTMLSelectElement>('.inline-add-box select')!, 'Voice & Data');
+    await fixture.whenStable();
+    card().querySelector<HTMLButtonElement>('.inline-add-box .save-mini-btn')!.click();
+
+    const req = http.expectOne(r => r.method === 'POST' && r.url === SIM_PLANS_URL);
+    expect(req.request.body).toEqual({ name: 'Go 60', carrier: 'Orange', planType: 'Voice & Data', details: null, isActive: true });
+    req.flush({ id: 9, name: 'Go 60', carrier: 'Orange', planType: 'Voice & Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 });
+    await fixture.whenStable();
+
+    expect(component.devicesToAdd[0].simPlanId).toBe(9);
+    expect(planOptions()).toContain('Go 60 — Voice & Data');
+    expect(card().querySelector('.inline-add-box')).toBeNull();
+  });
+});
+
+describe('AddDevice Tablet, USB Flash and USB Modem forms (Phase 5)', () => {
+  let fixture: ComponentFixture<AddDevice>;
+  let component: AddDevice;
+  let http: HttpTestingController;
+  let notify: NotificationService;
+  let el: HTMLElement;
+
+  const card = () => el.querySelector<HTMLElement>('.device-card')!;
+  const fieldErrors = () => Array.from(card().querySelectorAll('.field-error')).map(e => e.textContent!.trim());
+  const labels = () => Array.from(card().querySelectorAll('label')).map(l => l.textContent!.replace(/\s+/g, ' ').trim());
+  const input = (placeholder: string) => card().querySelector<HTMLInputElement>(`input[placeholder="${placeholder}"]`)!;
+  const device = () => component.devicesToAdd[0];
+
+  function type(element: HTMLInputElement | HTMLSelectElement, value: string) {
+    element.value = value;
+    element.dispatchEvent(new Event(element instanceof HTMLSelectElement ? 'change' : 'input'));
+  }
+
+  async function choose(title: string) {
+    Array.from(card().querySelectorAll<HTMLButtonElement>('.kind-card'))
+      .find(b => b.querySelector('.kind-title')!.textContent!.trim() === title)!.click();
+    await fixture.whenStable();
+  }
+
+  async function saveAndRender() {
+    component.saveDevices();
+    fixture.changeDetectorRef.detectChanges();
+    await fixture.whenStable();
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AddDevice],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AddDevice);
+    component = fixture.componentInstance;
+    el = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    notify = TestBed.inject(NotificationService);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  it('no longer offers Tablet in the Device form\'s type list', async () => {
+    await choose('Device');
+
+    const options = Array.from(card().querySelectorAll('select option')).map(o => o.textContent!.trim());
+    expect(options).toContain('Laptop');
+    expect(options).not.toContain('Tablet');
+  });
+
+  describe('Tablet', () => {
+    beforeEach(() => choose('Tablet'));
+
+    it('shows its fields, with IMEI optional and Serial required', () => {
+      expect(device().deviceType).toBe('Tablet');
+      expect(labels()).toEqual(expect.arrayContaining([
+        'Device Name *', 'IMEI (Optional)', 'Serial Number *', 'Device Image', 'Brand *', 'Model *',
+        'RAM (Optional)', 'Storage (Optional)', 'Screen Size (inches) (Optional)', 'Notes', 'Internal Notes', 'Initial Status'
+      ]));
+    });
+
+    it('requires Brand, Model and Serial Number', async () => {
+      device().deviceName = 'Sales tablet';
+      await saveAndRender();
+
+      http.expectNone(DEVICES_URL);
+      expect(fieldErrors()).toEqual(['Serial Number is required for Tablet.', 'Brand is required for Tablet.', 'Model is required for Tablet.']);
+      expect(notify.toast()?.message).toBe('Device #1 (Tablet): Brand, Model, Serial Number required.');
+    });
+
+    it('rejects an IMEI that is not 15 digits, but saves without one', async () => {
+      Object.assign(device(), { deviceName: 'Tab', brand: 'Samsung', model: 'Tab S9', serialNumber: 'R52W' });
+      type(input('15 digits'), '1234');
+      await fixture.whenStable();
+
+      expect(fieldErrors()).toEqual(['IMEI must be exactly 15 digits.']);
+      component.saveDevices();
+      http.expectNone(DEVICES_URL);
+
+      type(input('15 digits'), '');
+      await fixture.whenStable();
+      component.saveDevices();
+      const body = http.expectOne(DEVICES_URL).request.body as FormData;
+      expect(body.get('ImeiSerial')).toBe('');
+    });
+
+    it('sends type Tablet with serial, IMEI and screen size', async () => {
+      Object.assign(device(), { deviceName: 'Tab', brand: 'Samsung', model: 'Tab S9', screenSizeInches: 11 });
+      type(input('Enter Serial Number'), ' r52w ');
+      type(input('15 digits'), '35 123456 789012 3');
+      await fixture.whenStable();
+
+      component.saveDevices();
+      const body = http.expectOne(DEVICES_URL).request.body as FormData;
+      expect(body.get('DeviceType')).toBe('Tablet');
+      expect(body.get('SerialNumber')).toBe('R52W');
+      expect(body.get('ImeiSerial')).toBe('351234567890123');
+      expect(body.get('ScreenSizeInches')).toBe('11');
+      expect(body.get('SimCarrier')).toBe('');
+    });
+  });
+
+  describe('USB Flash', () => {
+    beforeEach(() => choose('USB Flash'));
+
+    it('offers the capacities and requires Brand and Capacity, but not a name or serial', async () => {
+      const capacities = Array.from(card().querySelectorAll<HTMLSelectElement>('select')[1].options).map(o => o.textContent!.trim());
+      expect(capacities).toEqual(['Select capacity', '8 GB', '16 GB', '32 GB', '64 GB', '128 GB', '256 GB', '512 GB', '1 TB']);
+
+      await saveAndRender();
+
+      http.expectNone(DEVICES_URL);
+      expect(fieldErrors()).toEqual(['Brand is required for USB Flash.', 'Capacity is required.']);
+      expect(notify.toast()?.message).toBe('Device #1 (USB Flash): Brand, Capacity required.');
+    });
+
+    it('adds another capacity with "+ Add" and selects it', async () => {
+      card().querySelector<HTMLButtonElement>('.add-mini-btn')!.click();
+      await fixture.whenStable();
+      type(input('e.g. 2 TB'), ' 2 TB ');
+      await fixture.whenStable();
+      card().querySelector<HTMLButtonElement>('.inline-add-box .save-mini-btn')!.click();
+      await fixture.whenStable();
+
+      expect(device().storage1).toBe('2 TB');
+      expect(component.capacityOptions).toContain('2 TB');
+    });
+
+    it('suggests the generated name and sends the capacity as Storage', async () => {
+      const [brand, capacity] = Array.from(card().querySelectorAll<HTMLSelectElement>('select'));
+      type(brand, 'Kingston');
+      type(capacity, '64 GB');
+      await fixture.whenStable();
+
+      expect(card().querySelector('.hint-text')!.textContent).toContain('Kingston 64 GB Flash');
+
+      component.saveDevices();
+      const body = http.expectOne(DEVICES_URL).request.body as FormData;
+      expect(body.get('DeviceType')).toBe('USB Flash');
+      expect(body.get('DeviceName')).toBe('');
+      expect(body.get('Brand')).toBe('Kingston');
+      expect(body.get('Storage')).toBe('64 GB');
+      expect(body.get('SerialNumber')).toBe('');
+    });
+  });
+
+  describe('USB Modem', () => {
+    beforeEach(async () => {
+      await choose('USB Modem');
+      http.expectOne(SIM_PLANS_URL).flush([
+        { id: 1, name: 'Data 50', carrier: 'Vodafone', planType: 'Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 },
+        { id: 2, name: 'Go 30', carrier: 'Orange', planType: 'Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 }
+      ]);
+      await fixture.whenStable();
+    });
+
+    it('shows IMEI, carrier, number, plan and SIM serial, but no hardware', () => {
+      expect(device().deviceType).toBe('USB Modem');
+      expect(labels()).toEqual(expect.arrayContaining([
+        'Brand (Optional)', 'Model (Optional)', 'IMEI *', 'Carrier *', 'Plan (Optional)', 'Phone Number *', 'SIM Serial Number (Optional)', 'Device Name (Optional)'
+      ]));
+      expect(labels().some(l => l.startsWith('RAM') || l.startsWith('CPU'))).toBe(false);
+    });
+
+    it('requires IMEI, Carrier and Phone Number', async () => {
+      await saveAndRender();
+
+      http.expectNone(DEVICES_URL);
+      expect(fieldErrors()).toEqual(['IMEI is required.', 'Carrier is required.', 'Phone Number is required.']);
+      expect(notify.toast()?.message).toBe('Device #1 (USB Modem): IMEI, Carrier, Phone Number required.');
+    });
+
+    it('lists only the carrier\'s plans and sends everything, suggesting "{Carrier} Modem - {Number}"', async () => {
+      const selects = () => Array.from(card().querySelectorAll<HTMLSelectElement>('select'));
+      type(selects()[1], 'Vodafone');
+      await fixture.whenStable();
+      expect(Array.from(selects()[2].options).map(o => o.textContent!.trim())).toEqual(['No plan', 'Data 50 — Data']);
+
+      type(selects()[2], selects()[2].options[1].value);
+      type(input('15 digits'), '351234567890123');
+      type(input('e.g. 010 1234 5678'), '010 1234 5678');
+      type(input('Printed on the SIM card'), 'icc9');
+      await fixture.whenStable();
+      expect(card().querySelector('.hint-text')!.textContent).toContain('Vodafone Modem - 01012345678');
+
+      component.saveDevices();
+      const body = http.expectOne(DEVICES_URL).request.body as FormData;
+      expect(body.get('DeviceType')).toBe('USB Modem');
+      expect(body.get('ImeiSerial')).toBe('351234567890123');
+      expect(body.get('SimCarrier')).toBe('Vodafone');
+      expect(body.get('PhoneNumber')).toBe('01012345678');
+      expect(body.get('SimPlanId')).toBe('1');
+      expect(body.get('SerialNumber')).toBe('ICC9');
+      expect(body.get('Ram')).toBe('');
     });
   });
 });

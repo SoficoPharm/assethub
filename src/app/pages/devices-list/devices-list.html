@@ -116,7 +116,16 @@
             <div class="secondary">{{ device.code }}</div>
           </div>
 
-          <div class="col-serial">{{ device.serial }}</div>
+          <div class="col-serial">
+            @if (device.phoneNumber) {
+              <div>{{ device.phoneNumber }}</div>
+              @if (device.serialNumber) {
+                <div class="secondary">SIM {{ device.serialNumber }}</div>
+              }
+            } @else {
+              {{ device.serial }}
+            }
+          </div>
 
           <div class="col-type">
             <span class="type-icon"></span>
