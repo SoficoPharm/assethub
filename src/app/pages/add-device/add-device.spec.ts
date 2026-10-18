@@ -10,6 +10,7 @@ import { environment } from '../../../environments/environment';
 
 const DEVICES_URL = `${environment.apiUrl}/Devices`;
 const CHECK_URL = `${environment.apiUrl}/Devices/check-serial`;
+const SIM_PLANS_URL = `${environment.apiUrl}/SimPlans`;
 
 describe('AddDevice serial numbers', () => {
   let fixture: ComponentFixture<AddDevice>;
@@ -484,6 +485,7 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
     await fixture.whenStable();
 
     await choose(cards()[0], 'SIM Line');
+    http.expectOne(SIM_PLANS_URL).flush([]);
     await choose(cards()[1], 'Mobile Phone');
     await choose(cards()[2], 'Device');
 
@@ -513,11 +515,14 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
   });
 
   describe('SIM Line', () => {
-    beforeEach(async () => choose(cards()[0], 'SIM Line'));
+    beforeEach(async () => {
+      await choose(cards()[0], 'SIM Line');
+      http.expectOne(SIM_PLANS_URL).flush([]);
+    });
 
     const phoneInput = () => cards()[0].querySelector<HTMLInputElement>('input[placeholder="e.g. 010 1234 5678"]')!;
 
-    it('has no serial, IMEI, RAM, CPU or storage fields', () => {
+    it('has no IMEI, RAM, CPU or storage fields', () => {
       const labels = Array.from(cards()[0].querySelectorAll('label')).map(l => l.textContent!.replace('*', '').trim());
 
       expect(labels).toEqual(expect.arrayContaining(['Carrier', 'Phone Number', 'Notes', 'Internal Notes', 'Initial Status']));
@@ -654,5 +659,126 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
       expect(body.get('Headphone')).toBe('true');
       expect(body.get('HeadphoneSerial')).toBe('');
     });
+  });
+});
+
+describe('AddDevice SIM Line plan and serial (Phase 5)', () => {
+  let fixture: ComponentFixture<AddDevice>;
+  let component: AddDevice;
+  let http: HttpTestingController;
+  let el: HTMLElement;
+
+  const PLANS = [
+    { id: 1, name: 'Red 500', carrier: 'Vodafone', planType: 'Voice & Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 },
+    { id: 2, name: 'Old Red', carrier: 'Vodafone', planType: 'Voice', details: null, isActive: false, createdAt: '', simLinesCount: 4 },
+    { id: 3, name: 'Go 30', carrier: 'Orange', planType: 'Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 }
+  ];
+
+  const card = () => el.querySelector<HTMLElement>('.device-card')!;
+  const selects = () => Array.from(card().querySelectorAll<HTMLSelectElement>('select'));
+  const carrierSelect = () => selects()[0];
+  const planSelect = () => selects()[1];
+  const planOptions = () => Array.from(planSelect().options).map(o => o.textContent!.trim());
+  const serialInput = () => card().querySelector<HTMLInputElement>('input[placeholder="Printed on the SIM card"]')!;
+
+  function type(input: HTMLInputElement | HTMLSelectElement, value: string) {
+    input.value = value;
+    input.dispatchEvent(new Event(input instanceof HTMLSelectElement ? 'change' : 'input'));
+  }
+
+  async function chooseCarrier(carrier: string) {
+    type(carrierSelect(), carrier);
+    await fixture.whenStable();
+  }
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [AddDevice],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(AddDevice);
+    component = fixture.componentInstance;
+    el = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    await fixture.whenStable();
+
+    Array.from(card().querySelectorAll<HTMLButtonElement>('.kind-card')).find(b => b.textContent!.includes('SIM Line'))!.click();
+    http.expectOne(SIM_PLANS_URL).flush(PLANS);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  it('disables the Plan dropdown until a carrier is chosen', () => {
+    expect(planSelect().disabled).toBe(true);
+    expect(planOptions()).toEqual(['Choose a carrier first']);
+  });
+
+  it('lists only the active plans of the chosen carrier as "Name — Type"', async () => {
+    await chooseCarrier('Vodafone');
+
+    expect(planSelect().disabled).toBe(false);
+    expect(planOptions()).toEqual(['No plan', 'Red 500 — Voice & Data']);
+
+    await chooseCarrier('Orange');
+    expect(planOptions()).toEqual(['No plan', 'Go 30 — Data']);
+  });
+
+  it('clears the plan when the carrier changes', async () => {
+    await chooseCarrier('Vodafone');
+    component.devicesToAdd[0].simPlanId = 1;
+
+    await chooseCarrier('Orange');
+
+    expect(component.devicesToAdd[0].simPlanId).toBeNull();
+  });
+
+  it('sends the chosen plan and the normalized SIM serial', async () => {
+    await chooseCarrier('Vodafone');
+    type(planSelect(), planSelect().options[1].value);
+    type(card().querySelector<HTMLInputElement>('input[placeholder="e.g. 010 1234 5678"]')!, '01012345678');
+    type(serialInput(), ' 8920 01ab ');
+    await fixture.whenStable();
+
+    component.saveDevices();
+    const req = http.expectOne(DEVICES_URL);
+    const body = req.request.body as FormData;
+    expect(body.get('SimPlanId')).toBe('1');
+    expect(body.get('SerialNumber')).toBe('8920 01AB');
+    req.flush({ deviceCode: 'DEV-0100' });
+  });
+
+  it('checks the SIM serial on blur like other serials', () => {
+    type(serialInput(), 'abc123');
+    serialInput().dispatchEvent(new Event('blur'));
+
+    http.expectOne(r => r.url === CHECK_URL && r.params.get('serial') === 'ABC123')
+      .flush({ exists: true, deviceCode: 'DEV-0002', deviceName: 'Laptop' });
+
+    expect(Array.from(card().querySelectorAll('.field-error')).map(e => e.textContent!.trim())).toEqual(['Already used by DEV-0002 - Laptop']);
+    expect(el.querySelector<HTMLButtonElement>('button.primary-btn')!.disabled).toBe(true);
+  });
+
+  it('quick-adds a plan of the selected carrier and selects it', async () => {
+    await chooseCarrier('Orange');
+    Array.from(card().querySelectorAll<HTMLButtonElement>('.add-mini-btn')).find(b => b.textContent!.includes('+ Add'))!.click();
+    await fixture.whenStable();
+
+    expect(card().querySelector('.inline-add-box .hint-text')!.textContent!.trim()).toBe('New Orange plan');
+    type(card().querySelector<HTMLInputElement>('input[name="newPlanName"]')!, ' Go 60 ');
+    type(card().querySelector<HTMLSelectElement>('.inline-add-box select')!, 'Voice & Data');
+    await fixture.whenStable();
+    card().querySelector<HTMLButtonElement>('.inline-add-box .save-mini-btn')!.click();
+
+    const req = http.expectOne(r => r.method === 'POST' && r.url === SIM_PLANS_URL);
+    expect(req.request.body).toEqual({ name: 'Go 60', carrier: 'Orange', planType: 'Voice & Data', details: null, isActive: true });
+    req.flush({ id: 9, name: 'Go 60', carrier: 'Orange', planType: 'Voice & Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 });
+    await fixture.whenStable();
+
+    expect(component.devicesToAdd[0].simPlanId).toBe(9);
+    expect(planOptions()).toContain('Go 60 — Voice & Data');
+    expect(card().querySelector('.inline-add-box')).toBeNull();
   });
 });

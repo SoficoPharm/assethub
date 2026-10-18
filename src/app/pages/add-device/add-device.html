@@ -114,6 +114,7 @@
           <select
             [name]="'simCarrier' + i"
             [(ngModel)]="device.simCarrier"
+            (ngModelChange)="onCarrierChange(device)"
             [class.invalid]="isMissing(device, 'Carrier')"
             [disabled]="loading"
           >
@@ -126,6 +127,58 @@
             <div class="field-error" role="alert">{{ missingMessage(device, 'Carrier') }}</div>
           }
         </div>
+
+        <div class="form-group">
+          <label>Plan <small>(Optional)</small></label>
+
+          <div class="select-add-row">
+            <select
+              [name]="'simPlan' + i"
+              [(ngModel)]="device.simPlanId"
+              [disabled]="loading || !device.simCarrier"
+            >
+              <option [ngValue]="null">{{ device.simCarrier ? 'No plan' : 'Choose a carrier first' }}</option>
+              @for (plan of plansFor(device); track plan.id) {
+                <option [ngValue]="plan.id">{{ planLabel(plan) }}</option>
+              }
+            </select>
+
+            <button
+              type="button"
+              class="add-mini-btn"
+              [disabled]="loading || !device.simCarrier"
+              (click)="openAddPlan(device)"
+            >
+              + Add
+            </button>
+          </div>
+
+          @if (addPlanFor === device) {
+            <div class="inline-add-box">
+              <div class="hint-text">New {{ device.simCarrier }} plan</div>
+              <input
+                type="text"
+                name="newPlanName"
+                maxlength="100"
+                [(ngModel)]="newPlanName"
+                placeholder="e.g. Red 500"
+              />
+              <select name="newPlanType" [(ngModel)]="newPlanType">
+                @for (item of planTypes; track item) {
+                  <option [value]="item">{{ item }}</option>
+                }
+              </select>
+
+              <div class="inline-add-actions">
+                <button type="button" class="save-mini-btn" [disabled]="addingPlan || !newPlanName.trim()" (click)="addPlan(device)">Add</button>
+                <button type="button" class="cancel-mini-btn" (click)="closeAddPlan()">Cancel</button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="grid two-cols">
 
         <div class="form-group">
           <label>Phone Number <span>*</span></label>
@@ -143,6 +196,29 @@
           }
           @if (phoneNumberError(device)) {
             <div class="field-error" role="alert">{{ phoneNumberError(device) }}</div>
+          }
+        </div>
+
+        <div class="form-group">
+          <label>SIM Serial Number <small>(Optional)</small></label>
+          <input
+            type="text"
+            [name]="'simSerialNumber' + i"
+            [(ngModel)]="device.serialNumber"
+            (ngModelChange)="onSerialInput(device)"
+            (blur)="checkSerial(i)"
+            [class.invalid]="device.serialError || device.batchError"
+            [disabled]="loading"
+            placeholder="Printed on the SIM card"
+          />
+          @if (device.checkingSerial) {
+            <div class="field-hint">Checking serial number...</div>
+          }
+          @if (device.serialError) {
+            <div class="field-error" role="alert">{{ device.serialError }}</div>
+          }
+          @if (device.batchError) {
+            <div class="field-error" role="alert">{{ device.batchError }}</div>
           }
         </div>
       </div>

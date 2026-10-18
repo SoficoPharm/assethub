@@ -17,6 +17,7 @@ import { AssignDevice } from './pages/assign-device/assign-device';
 import { Reports } from './pages/reports/reports';
 import { AuditLogs } from './pages/audit-logs/audit-logs';
 import { DeviceTypes } from './pages/device-types/device-types';
+import { SimPlans } from './pages/sim-plans/sim-plans';
 import { AssignmentHistory } from './pages/assignment-history/assignment-history';
 import { SystemUsers } from './pages/system-users/system-users';
 import { MainLayout } from './layout/main-layout/main-layout';
@@ -47,6 +48,7 @@ export const routes: Routes = [
 
       { path: 'departments', component: Departments },
       { path: 'device-types', component: DeviceTypes },
+      { path: 'sim-plans', component: SimPlans },
 
       { path: 'assignments/add', component: AssignDevice, ...editorsOnly },
       { path: 'assignments/history', component: AssignmentHistory },

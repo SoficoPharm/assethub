@@ -5,6 +5,7 @@ import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, ActivatedRoute } from '@angular/router';
 import { finalize } from 'rxjs';
+import { SIM_PLAN_TYPES, SimPlan, SimPlanType, SimPlansService, simPlanLabel } from '../../services/sim-plans.service';
 import {
   CreateDeviceRequest,
   DeviceFormKind,
@@ -68,6 +69,9 @@ export class EditDevice implements OnInit {
   headphoneSerial = '';
   simCarrier = '';
   phoneNumber = '';
+  simPlanId: number | null = null;
+  /** The plan the SIM had when loaded: it stays selectable even if it is now inactive. */
+  currentPlanId: number | null = null;
   status: DeviceStatus = 'Available';
 
   /** The form matching the device's type, decided when it loads. */
@@ -93,7 +97,84 @@ export class EditDevice implements OnInit {
   /** Set after a save attempt: missing required fields are highlighted. */
   showRequiredErrors = false;
 
+  private readonly simPlansService = inject(SimPlansService);
+
   readonly simCarriers = SIM_CARRIERS;
+  readonly planTypes = SIM_PLAN_TYPES;
+
+  /** All SIM plans, loaded for SIM Lines only. */
+  simPlans: SimPlan[] = [];
+
+  showAddPlan = false;
+  newPlanName = '';
+  newPlanType: SimPlanType = 'Voice';
+  addingPlan = false;
+
+  /** The Device and SIM Line forms have a serial field (Mobile has an IMEI instead). */
+  get hasSerialField(): boolean {
+    return this.formKind === 'device' || this.formKind === 'sim';
+  }
+
+  /** Active plans of the chosen carrier, plus the SIM's own plan even if it is now inactive. */
+  get planOptions(): SimPlan[] {
+    return this.simCarrier
+      ? this.simPlans.filter(p => p.carrier === this.simCarrier && (p.isActive || p.id === this.currentPlanId))
+      : [];
+  }
+
+  planLabel(plan: SimPlan): string {
+    return simPlanLabel(plan) + (plan.isActive ? '' : ' (inactive)');
+  }
+
+  private loadSimPlans(): void {
+    this.simPlansService.getSimPlans().subscribe({
+      next: plans => {
+        this.simPlans = plans ?? [];
+        this.cdr.detectChanges();
+      },
+      error: err => this.notify.apiError(err, 'Could not load SIM plans.')
+    });
+  }
+
+  /** A plan belongs to one carrier, so changing the carrier clears it. */
+  onCarrierChange(): void {
+    this.simPlanId = null;
+    this.closeAddPlan();
+  }
+
+  openAddPlan(): void {
+    this.showAddPlan = true;
+    this.newPlanName = '';
+    this.newPlanType = 'Voice';
+  }
+
+  closeAddPlan(): void {
+    this.showAddPlan = false;
+    this.newPlanName = '';
+  }
+
+  /** Quick add: creates a plan of the chosen carrier through the API and selects it. */
+  addPlan(): void {
+    const name = this.newPlanName.trim();
+    if (!name || !this.simCarrier || this.addingPlan) return;
+
+    this.addingPlan = true;
+
+    this.simPlansService.createSimPlan({ name, carrier: this.simCarrier, planType: this.newPlanType, details: null, isActive: true })
+      .pipe(finalize(() => {
+        this.addingPlan = false;
+        this.cdr.detectChanges();
+      }))
+      .subscribe({
+        next: plan => {
+          this.simPlans = [...this.simPlans, plan];
+          this.simPlanId = plan.id;
+          this.closeAddPlan();
+          this.notify.success(`Plan ${plan.name} added`);
+        },
+        error: err => this.notify.apiError(err, 'Failed to add the plan.')
+      });
+  }
 
   /** Types for the "Device" form. SIM Line and Mobile have their own forms. */
   deviceTypes = ['Laptop', 'Tablet', 'Desktop', 'Bag'];
@@ -268,7 +349,10 @@ export class EditDevice implements OnInit {
           this.headphoneSerial = device.headphoneSerial || '';
           this.simCarrier = device.simCarrier || '';
           this.phoneNumber = device.phoneNumber || '';
+          this.simPlanId = device.simPlanId ?? null;
+          this.currentPlanId = this.simPlanId;
           this.formKind = formKindForType(this.deviceType);
+          if (this.formKind === 'sim') this.loadSimPlans();
           this.notes = device.notes || '';
           this.internalNotes = device.internalNotes || '';
           this.imageUrl = device.imageUrl || '';
@@ -340,7 +424,7 @@ export class EditDevice implements OnInit {
       return;
     }
 
-    if (this.formKind === 'device' && (this.serialError || this.checkingSerial)) {
+    if (this.hasSerialField && (this.serialError || this.checkingSerial)) {
       this.notify.error(this.serialError || 'Still checking the serial number.');
       return;
     }
@@ -368,7 +452,7 @@ export class EditDevice implements OnInit {
         error: (err) => {
           console.error('Update device error:', err);
           this.notify.apiError(err, 'Failed to update device.');
-          if (err?.status === 409 && this.formKind === 'device') this.checkSerial();
+          if (err?.status === 409 && this.hasSerialField) this.checkSerial();
         }
       });
   }
@@ -392,7 +476,9 @@ export class EditDevice implements OnInit {
         ram: '',
         storage: '',
         simCarrier: this.simCarrier,
-        phoneNumber: normalizePhoneNumber(this.phoneNumber)
+        serialNumber: normalizeSerial(this.serialNumber),
+        phoneNumber: normalizePhoneNumber(this.phoneNumber),
+        simPlanId: this.simPlanId
       };
     }
 

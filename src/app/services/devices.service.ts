@@ -204,6 +204,8 @@ export interface DeviceRow {
 
   simCarrier?: string | null;
   phoneNumber?: string | null;
+  simPlanId?: number | null;
+  simPlanName?: string | null;
 
   status: DeviceStatus;
   notes: string;
@@ -246,6 +248,8 @@ export interface CreateDeviceRequest {
   /** SIM Line only. */
   simCarrier?: string;
   phoneNumber?: string;
+  /** SIM Line only; null for no plan. */
+  simPlanId?: number | null;
 
   status: string;
   notes: string;
@@ -296,6 +300,7 @@ export class DevicesService {
 
     formData.append('SimCarrier', data.simCarrier ?? '');
     formData.append('PhoneNumber', data.phoneNumber ?? '');
+    formData.append('SimPlanId', data.simPlanId == null ? '' : String(data.simPlanId));
 
     formData.append('Status', data.status ?? 'Available');
     formData.append('Notes', data.notes ?? '');

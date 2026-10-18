@@ -3,7 +3,7 @@ import { NotificationService } from '../../core/notification.service';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
-import { catchError, concatMap, from, map, of, toArray } from 'rxjs';
+import { catchError, concatMap, finalize, from, map, of, toArray } from 'rxjs';
 import {
   CreateDeviceRequest,
   DeviceFormKind,
@@ -30,6 +30,7 @@ import {
   serialInUseMessage,
   simLineDefaultName
 } from '../../services/devices.service';
+import { SIM_PLAN_TYPES, SimPlan, SimPlanType, SimPlansService, simPlanLabel } from '../../services/sim-plans.service';
 
 type Accessory = 'printer' | 'scanner' | 'headphone';
 
@@ -64,6 +65,7 @@ interface DeviceForm {
   headphoneSerial: string;
   simCarrier: string;
   phoneNumber: string;
+  simPlanId: number | null;
   initialStatus: DeviceStatus;
   notes: string;
   internalNotes: string;
@@ -97,7 +99,20 @@ export class AddDevice {
   devicesToAdd: DeviceForm[] = [this.createEmptyDevice()];
 
   readonly kindChoices = KIND_CHOICES;
+  private readonly simPlansService = inject(SimPlansService);
+
   readonly simCarriers = SIM_CARRIERS;
+  readonly planTypes = SIM_PLAN_TYPES;
+
+  /** All SIM plans (filtered per device by carrier and active). */
+  simPlans: SimPlan[] = [];
+  private simPlansLoaded = false;
+
+  /** The device whose "+ Add" plan box is open. */
+  addPlanFor: DeviceForm | null = null;
+  newPlanName = '';
+  newPlanType: SimPlanType = 'Voice';
+  addingPlan = false;
 
   /** Types for the "Device" form. SIM Line and Mobile have their own forms. */
   deviceTypes = ['Laptop', 'Tablet', 'Desktop', 'Bag', 'CPU', 'GPU', 'Screens', 'Printer', 'Scanner'];
@@ -148,6 +163,7 @@ export class AddDevice {
       headphoneSerial: '',
       simCarrier: '',
       phoneNumber: '',
+      simPlanId: null,
       initialStatus: 'Available',
       notes: '',
       internalNotes: '',
@@ -170,8 +186,81 @@ export class AddDevice {
     else if (kind === 'mobile') device.deviceType = MOBILE_TYPE;
     else if (formKindForType(device.deviceType) !== 'device') device.deviceType = '';
 
+    if (kind === 'sim') this.loadSimPlans();
+
     device.saveError = '';
-    this.cdr.detectChanges();
+    this.updateBatchDuplicates();
+  }
+
+  /** The Device and SIM Line forms have a serial field (Mobile has an IMEI instead). */
+  private hasSerialField(device: DeviceForm): boolean {
+    return device.kind === 'device' || device.kind === 'sim';
+  }
+
+  /** Loaded once, when the first SIM Line is chosen. */
+  private loadSimPlans(): void {
+    if (this.simPlansLoaded) return;
+    this.simPlansLoaded = true;
+
+    this.simPlansService.getSimPlans().subscribe({
+      next: plans => {
+        this.simPlans = plans ?? [];
+        this.cdr.detectChanges();
+      },
+      error: err => {
+        this.simPlansLoaded = false;
+        this.notify.apiError(err, 'Could not load SIM plans.');
+      }
+    });
+  }
+
+  /** Active plans of the device's carrier (empty until a carrier is chosen). */
+  plansFor(device: DeviceForm): SimPlan[] {
+    return device.simCarrier ? this.simPlans.filter(p => p.isActive && p.carrier === device.simCarrier) : [];
+  }
+
+  planLabel(plan: SimPlan): string {
+    return simPlanLabel(plan);
+  }
+
+  /** A plan belongs to one carrier, so changing the carrier clears it. */
+  onCarrierChange(device: DeviceForm): void {
+    device.simPlanId = null;
+    if (this.addPlanFor === device) this.closeAddPlan();
+  }
+
+  openAddPlan(device: DeviceForm): void {
+    this.addPlanFor = device;
+    this.newPlanName = '';
+    this.newPlanType = 'Voice';
+  }
+
+  closeAddPlan(): void {
+    this.addPlanFor = null;
+    this.newPlanName = '';
+  }
+
+  /** Quick add: creates a plan of the device's carrier through the API and selects it. */
+  addPlan(device: DeviceForm): void {
+    const name = this.newPlanName.trim();
+    if (!name || !device.simCarrier || this.addingPlan) return;
+
+    this.addingPlan = true;
+
+    this.simPlansService.createSimPlan({ name, carrier: device.simCarrier, planType: this.newPlanType, details: null, isActive: true })
+      .pipe(finalize(() => {
+        this.addingPlan = false;
+        this.cdr.detectChanges();
+      }))
+      .subscribe({
+        next: plan => {
+          this.simPlans = [...this.simPlans, plan];
+          device.simPlanId = plan.id;
+          this.closeAddPlan();
+          this.notify.success(`Plan ${plan.name} added`);
+        },
+        error: err => this.notify.apiError(err, 'Failed to add the plan.')
+      });
   }
 
   /** Back to the choice cards. Values typed so far are kept. */
@@ -383,7 +472,7 @@ export class AddDevice {
 
   /** Save is blocked while any serial is known to clash or is still being checked. */
   get hasSerialProblems(): boolean {
-    return this.devicesToAdd.some(d => d.kind === 'device' && (d.serialError || d.batchError || d.checkingSerial));
+    return this.devicesToAdd.some(d => this.hasSerialField(d) && (d.serialError || d.batchError || d.checkingSerial));
   }
 
   /** The serial input changed: old errors no longer apply until it is checked again. */
@@ -434,8 +523,8 @@ export class AddDevice {
   updateBatchDuplicates(): boolean {
     const bySerial = new Map<string, number[]>();
 
-    // Only the Device form has a serial field.
-    const serialOf = (device: DeviceForm) => (device.kind === 'device' ? normalizeSerial(device.serialNumber) : '');
+    // Only the Device and SIM Line forms have a serial field.
+    const serialOf = (device: DeviceForm) => (this.hasSerialField(device) ? normalizeSerial(device.serialNumber) : '');
 
     this.devicesToAdd.forEach((device, i) => {
       const serial = serialOf(device);
@@ -572,8 +661,10 @@ export class AddDevice {
         model: '',
         ram: '',
         storage: '',
+        serialNumber: normalizeSerial(device.serialNumber),
         simCarrier: device.simCarrier,
-        phoneNumber: normalizePhoneNumber(device.phoneNumber)
+        phoneNumber: normalizePhoneNumber(device.phoneNumber),
+        simPlanId: device.simPlanId
       };
     }
 

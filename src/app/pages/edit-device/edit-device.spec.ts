@@ -10,6 +10,7 @@ import { environment } from '../../../environments/environment';
 
 const DEVICE_URL = `${environment.apiUrl}/Devices/by-code/DEV-0003`;
 const CHECK_URL = `${environment.apiUrl}/Devices/check-serial`;
+const SIM_PLANS_URL = `${environment.apiUrl}/SimPlans`;
 
 describe('EditDevice serial numbers', () => {
   let fixture: ComponentFixture<EditDevice>;
@@ -274,13 +275,16 @@ describe('EditDevice opens the form matching the device type (Phase 4)', () => {
   afterEach(() => http.verify());
 
   describe('SIM Line', () => {
-    beforeEach(() => setup({ name: 'Vodafone - 01012345678', type: 'SIM Line', simCarrier: 'Vodafone', phoneNumber: '01012345678' }));
+    beforeEach(async () => {
+      await setup({ name: 'Vodafone - 01012345678', type: 'SIM Line', simCarrier: 'Vodafone', phoneNumber: '01012345678' });
+      http.expectOne(SIM_PLANS_URL).flush([]);
+    });
 
-    it('shows the SIM Line form with its values and no serial or hardware fields', () => {
+    it('shows the SIM Line form with its values and no IMEI or hardware fields', () => {
       expect(el.querySelector('h1')!.textContent).toBe('Edit SIM Line');
       expect(el.querySelector<HTMLSelectElement>('select[name="simCarrier"]')!.value).toBe('Vodafone');
       expect(input('phoneNumber')!.value).toBe('01012345678');
-      for (const hidden of ['serialNumber', 'imeiSerial', 'ram', 'cpu', 'storage1', 'deviceType']) expect(input(hidden)).toBeNull();
+      for (const hidden of ['imeiSerial', 'ram', 'cpu', 'storage1', 'deviceType']) expect(input(hidden)).toBeNull();
     });
 
     it('blocks Save for an invalid number', async () => {
@@ -367,5 +371,80 @@ describe('EditDevice opens the form matching the device type (Phase 4)', () => {
       expect(body.get('HeadphoneSerial')).toBe('');
       expect(body.get('PrinterSerial')).toBe('PR-1');
     });
+  });
+});
+
+describe('EditDevice SIM Line plan and serial (Phase 5)', () => {
+  let fixture: ComponentFixture<EditDevice>;
+  let http: HttpTestingController;
+  let el: HTMLElement;
+
+  const PLANS = [
+    { id: 1, name: 'Red 500', carrier: 'Vodafone', planType: 'Voice & Data', details: null, isActive: true, createdAt: '', simLinesCount: 1 },
+    { id: 2, name: 'Old Red', carrier: 'Vodafone', planType: 'Voice', details: null, isActive: false, createdAt: '', simLinesCount: 1 },
+    { id: 3, name: 'Older Red', carrier: 'Vodafone', planType: 'Voice', details: null, isActive: false, createdAt: '', simLinesCount: 0 },
+    { id: 4, name: 'Go 30', carrier: 'Orange', planType: 'Data', details: null, isActive: true, createdAt: '', simLinesCount: 0 }
+  ];
+
+  const planSelect = () => el.querySelector<HTMLSelectElement>('select[name="simPlan"]')!;
+  const planOptions = () => Array.from(planSelect().options).map(o => o.textContent!.trim());
+  const save = () => el.querySelector<HTMLButtonElement>('button.primary-btn')!.click();
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [EditDevice],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ code: 'DEV-0003' }) } } }
+      ]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(EditDevice);
+    el = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    fixture.detectChanges();
+    http.expectOne(DEVICE_URL).flush({
+      id: 9, code: 'DEV-0003', status: 'Available', assignedUser: '—', name: 'Sales SIM', type: 'SIM Line',
+      simCarrier: 'Vodafone', phoneNumber: '01012345678', serialNumber: '8920AB', simPlanId: 2, simPlanName: 'Old Red'
+    });
+    http.expectOne(SIM_PLANS_URL).flush(PLANS);
+    await fixture.whenStable();
+  });
+
+  afterEach(() => http.verify());
+
+  it('keeps the SIM\'s own inactive plan selectable, but no other inactive plan', () => {
+    expect(planOptions()).toEqual(['No plan', 'Red 500 — Voice & Data', 'Old Red — Voice (inactive)']);
+    expect(planSelect().selectedOptions[0].textContent!.trim()).toBe('Old Red — Voice (inactive)');
+  });
+
+  it('shows the SIM serial and sends it back with the plan', () => {
+    expect(el.querySelector<HTMLInputElement>('input[name="serialNumber"]')!.value).toBe('8920AB');
+
+    save();
+
+    const req = http.expectOne(DEVICE_URL);
+    const body = req.request.body as FormData;
+    expect(body.get('SerialNumber')).toBe('8920AB');
+    expect(body.get('SimPlanId')).toBe('2');
+    req.flush({ message: 'ok' });
+  });
+
+  it('clears the plan when the carrier changes', async () => {
+    const carrier = el.querySelector<HTMLSelectElement>('select[name="simCarrier"]')!;
+    carrier.value = 'Orange';
+    carrier.dispatchEvent(new Event('change'));
+    await fixture.whenStable();
+
+    expect(planOptions()).toEqual(['No plan', 'Go 30 — Data']);
+
+    save();
+    const req = http.expectOne(DEVICE_URL);
+    expect((req.request.body as FormData).get('SimPlanId')).toBe('');
+    req.flush({ message: 'ok' });
   });
 });

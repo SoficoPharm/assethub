@@ -32,7 +32,7 @@
         <div class="grid two-cols">
           <div class="form-group">
             <label>Carrier <span>*</span></label>
-            <select name="simCarrier" [(ngModel)]="simCarrier" [class.invalid]="isMissing('Carrier')">
+            <select name="simCarrier" [(ngModel)]="simCarrier" (ngModelChange)="onCarrierChange()" [class.invalid]="isMissing('Carrier')">
               <option value="">Select carrier</option>
               @for (item of simCarriers; track item) {
                 <option [value]="item">{{ item }}</option>
@@ -44,6 +44,41 @@
           </div>
 
           <div class="form-group">
+            <label>Plan <small>(Optional)</small></label>
+
+            <div class="select-add-row">
+              <select name="simPlan" [(ngModel)]="simPlanId" [disabled]="!simCarrier">
+                <option [ngValue]="null">{{ simCarrier ? 'No plan' : 'Choose a carrier first' }}</option>
+                @for (plan of planOptions; track plan.id) {
+                  <option [ngValue]="plan.id">{{ planLabel(plan) }}</option>
+                }
+              </select>
+
+              <button type="button" class="add-mini-btn" [disabled]="!simCarrier" (click)="openAddPlan()">
+                + Add
+              </button>
+            </div>
+
+            @if (showAddPlan) {
+              <div class="inline-add-box">
+                <div class="hint-text">New {{ simCarrier }} plan</div>
+                <input type="text" name="newPlanName" maxlength="100" [(ngModel)]="newPlanName" placeholder="e.g. Red 500" />
+                <select name="newPlanType" [(ngModel)]="newPlanType">
+                  @for (item of planTypes; track item) {
+                    <option [value]="item">{{ item }}</option>
+                  }
+                </select>
+                <div class="inline-add-actions">
+                  <button type="button" class="save-mini-btn" [disabled]="addingPlan || !newPlanName.trim()" (click)="addPlan()">Add</button>
+                  <button type="button" class="cancel-mini-btn" (click)="closeAddPlan()">Cancel</button>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <div class="grid two-cols">
+          <div class="form-group">
             <label>Phone Number <span>*</span></label>
             <input type="tel" inputmode="tel" name="phoneNumber" [(ngModel)]="phoneNumber"
                    [class.invalid]="phoneNumberError || isMissing('Phone Number')" placeholder="e.g. 010 1234 5678" />
@@ -52,6 +87,18 @@
             }
             @if (phoneNumberError) {
               <div class="field-error" role="alert">{{ phoneNumberError }}</div>
+            }
+          </div>
+
+          <div class="form-group">
+            <label>SIM Serial Number <small>(Optional)</small></label>
+            <input type="text" name="serialNumber" [(ngModel)]="serialNumber" (ngModelChange)="onSerialInput()" (blur)="checkSerial()"
+                   [class.invalid]="serialError" placeholder="Printed on the SIM card" />
+            @if (checkingSerial) {
+              <div class="field-hint">Checking serial number...</div>
+            }
+            @if (serialError) {
+              <div class="field-error" role="alert">{{ serialError }}</div>
             }
           </div>
         </div>
@@ -494,7 +541,7 @@
 
         <div class="right-actions">
           <button type="button" class="secondary-btn" [disabled]="saving" (click)="cancel()">Cancel</button>
-<button type="button" class="primary-btn" [disabled]="saving || (formKind === 'device' && (!!serialError || checkingSerial))" (click)="saveChanges()">
+<button type="button" class="primary-btn" [disabled]="saving || (hasSerialField && (!!serialError || checkingSerial))" (click)="saveChanges()">
   @if (saving) {
     <span class="btn-loader"></span>
     <span>Saving...</span>

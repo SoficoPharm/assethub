@@ -95,6 +95,8 @@ export class DevicesList implements OnInit {
       const imei = device.imeiSerial ?? '';
       const phoneNumber = device.phoneNumber ?? '';
       const carrier = device.simCarrier ?? '';
+      const serialNumber = device.serialNumber ?? '';
+      const plan = device.simPlanName ?? '';
 
       const matchesSearch =
         !search ||
@@ -107,6 +109,8 @@ export class DevicesList implements OnInit {
         assignedUser.toLowerCase().includes(search) ||
         employeeId.toLowerCase().includes(search) ||
         carrier.toLowerCase().includes(search) ||
+        serialNumber.toLowerCase().includes(search) ||
+        plan.toLowerCase().includes(search) ||
         (!!compactSearch && (imei.toLowerCase().includes(compactSearch) || phoneNumber.includes(compactSearch)));
 
       const matchesStatus =
@@ -178,6 +182,8 @@ export class DevicesList implements OnInit {
       device.screens ? `Number of screens: ${device.screens}` : '',
       device.imeiSerial ? `IMEI: ${device.imeiSerial}` : '',
       device.phoneNumber ? `Phone number: ${device.phoneNumber}` : '',
+      device.phoneNumber && device.serialNumber ? `SIM serial: ${device.serialNumber}` : '',
+      device.simPlanName ? `Plan: ${device.simPlanName}` : '',
       this.accessoryLine('Printer', device.printer, device.printerSerial),
       this.accessoryLine('Scanner', device.scanner, device.scannerSerial),
       this.accessoryLine('Headphone', device.headphone, device.headphoneSerial)

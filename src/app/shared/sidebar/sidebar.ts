@@ -32,6 +32,7 @@ const MENU: MenuItem[] = [
     children: [
       { label: 'Departments', icon: 'departments', route: '/departments' },
       { label: 'Device Types', icon: 'device-types', route: '/device-types' },
+      { label: 'SIM Plans', icon: 'sim-plans', route: '/sim-plans' },
       { label: 'System Users', icon: 'roles', route: '/system-users', roles: [Roles.SuperAdmin] }
     ]
   },

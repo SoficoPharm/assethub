@@ -107,3 +107,54 @@ describe('DevicesList Employee ID column and search (Phase 4)', () => {
     expect(codes()).toEqual(['DEV-0004']);
   });
 });
+
+describe('DevicesList SIM serial and plan (Phase 5)', () => {
+  let fixture: ComponentFixture<DevicesList>;
+  let component: DevicesList;
+  let el: HTMLElement;
+
+  const sim = {
+    id: 1, name: 'Vodafone - 01012345678', code: 'DEV-0010', serial: '8920AB77', serialNumber: '8920AB77', type: 'SIM Line',
+    platform: '', brand: '', model: '', ram: '', storage: '', status: 'Available', notes: '', assignedUser: '—', initials: '',
+    phoneNumber: '01012345678', simCarrier: 'Vodafone', simPlanId: 5, simPlanName: 'Red 500'
+  } as DeviceRow;
+  const laptop = {
+    id: 2, name: 'Laptop', code: 'DEV-0011', serial: 'CL7WNL3', serialNumber: 'CL7WNL3', type: 'Laptop', platform: '', brand: '', model: 'X1',
+    ram: '', storage: '', status: 'Available', notes: '', assignedUser: '—', initials: ''
+  } as DeviceRow;
+
+  const codes = () => component.filteredDevices.map(d => d.code);
+
+  beforeEach(async () => {
+    await TestBed.configureTestingModule({
+      imports: [DevicesList],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(DevicesList);
+    component = fixture.componentInstance;
+    el = fixture.nativeElement;
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne(`${environment.apiUrl}/Devices`).flush([sim, laptop]);
+    await fixture.whenStable();
+  });
+
+  it('shows a SIM line\'s number with its SIM serial under it in the IMEI / Serial column', () => {
+    const cell = el.querySelector('.table-row .col-serial')!;
+
+    expect(cell.querySelector('div')!.textContent!.trim()).toBe('01012345678');
+    expect(cell.querySelector('.secondary')!.textContent!.trim()).toBe('SIM 8920AB77');
+  });
+
+  it('finds a SIM line by its serial or its plan name', () => {
+    component.searchText = '8920ab';
+    expect(codes()).toEqual(['DEV-0010']);
+
+    component.searchText = 'red 5';
+    expect(codes()).toEqual(['DEV-0010']);
+  });
+
+  it('shows the plan and SIM serial in the Model tooltip', () => {
+    expect(component.specsTooltip(sim)).toBe('Phone number: 01012345678\nSIM serial: 8920AB77\nPlan: Red 500');
+  });
+});
