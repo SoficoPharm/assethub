@@ -158,3 +158,20 @@ describe('DevicesList SIM serial and plan (Phase 5)', () => {
     expect(component.specsTooltip(sim)).toBe('Phone number: 01012345678\nSIM serial: 8920AB77\nPlan: Red 500');
   });
 });
+
+describe('DevicesList type filter (Phase 5)', () => {
+  it('offers USB Flash and USB Modem chips', async () => {
+    await TestBed.configureTestingModule({
+      imports: [DevicesList],
+      providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()]
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(DevicesList);
+    fixture.detectChanges();
+    TestBed.inject(HttpTestingController).expectOne(`${environment.apiUrl}/Devices`).flush([]);
+    await fixture.whenStable();
+
+    const chips = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll('.chip')).map(c => c.textContent!.trim());
+    expect(chips).toEqual(expect.arrayContaining(['Tablet', 'USB Flash', 'USB Modem']));
+  });
+});

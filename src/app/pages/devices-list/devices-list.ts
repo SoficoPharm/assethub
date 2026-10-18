@@ -21,7 +21,7 @@ export class DevicesList implements OnInit {
   selectedType = 'All';
 
   statuses: string[] = ['All', ...DEVICE_STATUSES];
-  types = ['All', 'Mobile', 'Laptop', 'Tablet', 'Desktop', 'Bag', 'SIM Line'];
+  types = ['All', 'Mobile', 'Laptop', 'Tablet', 'Desktop', 'Bag', 'SIM Line', 'USB Flash', 'USB Modem'];
 
   devices: DeviceRow[] = [];
 

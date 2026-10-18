@@ -197,15 +197,15 @@ describe('EditDevice required type, serial and screen size', () => {
 
   afterEach(() => http.verify());
 
-  it('requires a serial when editing an old Tablet that has none', async () => {
-    await setup({ type: 'Tablet', serialNumber: null });
+  it('requires a serial when editing an old Printer that has none', async () => {
+    await setup({ type: 'Printer', serialNumber: null });
 
     save();
     await fixture.whenStable();
 
     http.expectNone(DEVICE_URL);
-    expect(fieldErrors()).toEqual(['Serial Number is required for Tablet.']);
-    expect(notify.toast()?.message).toBe('Serial Number is required for Tablet.');
+    expect(fieldErrors()).toEqual(['Serial Number is required for Printer.']);
+    expect(notify.toast()?.message).toBe('Serial Number is required for Printer.');
   });
 
   it('requires a Device Type when an old device has none', async () => {
@@ -445,6 +445,103 @@ describe('EditDevice SIM Line plan and serial (Phase 5)', () => {
     save();
     const req = http.expectOne(DEVICE_URL);
     expect((req.request.body as FormData).get('SimPlanId')).toBe('');
+    req.flush({ message: 'ok' });
+  });
+});
+
+describe('EditDevice Tablet, USB Flash and USB Modem forms (Phase 5)', () => {
+  let fixture: ComponentFixture<EditDevice>;
+  let http: HttpTestingController;
+  let notify: NotificationService;
+  let el: HTMLElement;
+
+  const field = (name: string) => el.querySelector<HTMLInputElement | HTMLSelectElement>(`[name="${name}"]`);
+  const save = () => el.querySelector<HTMLButtonElement>('button.primary-btn')!.click();
+
+  async function setup(device: Record<string, unknown>) {
+    await TestBed.configureTestingModule({
+      imports: [EditDevice],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ code: 'DEV-0003' }) } } }
+      ]
+    }).compileComponents();
+
+    fixture = TestBed.createComponent(EditDevice);
+    el = fixture.nativeElement;
+    http = TestBed.inject(HttpTestingController);
+    notify = TestBed.inject(NotificationService);
+    vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+
+    fixture.detectChanges();
+    http.expectOne(DEVICE_URL).flush({ id: 9, code: 'DEV-0003', status: 'Available', assignedUser: '—', ...device });
+  }
+
+  afterEach(() => http.verify());
+
+  it('opens the Tablet form and keeps its serial, IMEI and screen size', async () => {
+    await setup({ name: 'Sales tab', type: 'Tablet', brand: 'Samsung', model: 'Tab S9', serialNumber: 'R52W', imeiSerial: '', screenSizeInches: 11 });
+    await fixture.whenStable();
+
+    expect(el.querySelector('h1')!.textContent).toBe('Edit Tablet');
+    expect(field('serialNumber')!.value).toBe('R52W');
+    expect(field('cpu')).toBeNull();
+
+    save();
+    const req = http.expectOne(DEVICE_URL);
+    const body = req.request.body as FormData;
+    expect(body.get('DeviceType')).toBe('Tablet');
+    expect(body.get('SerialNumber')).toBe('R52W');
+    expect(body.get('ScreenSizeInches')).toBe('11');
+    req.flush({ message: 'ok' });
+  });
+
+  it('requires a Tablet\'s brand, model and serial', async () => {
+    await setup({ name: 'Old tab', type: 'Tablet', brand: '', model: '', serialNumber: null });
+    await fixture.whenStable();
+
+    save();
+
+    http.expectNone(DEVICE_URL);
+    expect(notify.toast()?.message).toBe('Brand, Model, Serial Number are required for Tablet.');
+  });
+
+  it('opens the USB Flash form and keeps a non-standard capacity selected', async () => {
+    await setup({ name: 'Kingston 2 TB Flash', type: 'USB Flash', brand: 'Kingston', storage: '2 TB', storage1: '2 TB' });
+    await fixture.whenStable();
+
+    expect(el.querySelector('h1')!.textContent).toBe('Edit USB Flash');
+    expect(field('capacity')!.value).toBe('2 TB');
+
+    save();
+    const req = http.expectOne(DEVICE_URL);
+    expect((req.request.body as FormData).get('Storage')).toBe('2 TB');
+    req.flush({ message: 'ok' });
+  });
+
+  it('opens the USB Modem form with IMEI, number and plans', async () => {
+    await setup({
+      name: 'Orange Modem - 01212345678', type: 'USB Modem', brand: 'Huawei', model: 'E3372', imeiSerial: '351234567890123',
+      simCarrier: 'Orange', phoneNumber: '01212345678', simPlanId: 2, simPlanName: 'Go 30'
+    });
+    http.expectOne(SIM_PLANS_URL).flush([
+      { id: 2, name: 'Go 30', carrier: 'Orange', planType: 'Data', details: null, isActive: true, createdAt: '', simLinesCount: 1 }
+    ]);
+    await fixture.whenStable();
+
+    expect(el.querySelector('h1')!.textContent).toBe('Edit USB Modem');
+    expect(field('imeiSerial')!.value).toBe('351234567890123');
+    expect(field('phoneNumber')!.value).toBe('01212345678');
+
+    save();
+    const req = http.expectOne(DEVICE_URL);
+    const body = req.request.body as FormData;
+    expect(body.get('DeviceType')).toBe('USB Modem');
+    expect(body.get('ImeiSerial')).toBe('351234567890123');
+    expect(body.get('SimPlanId')).toBe('2');
+    expect(body.get('Brand')).toBe('Huawei');
     req.flush({ message: 'ok' });
   });
 });

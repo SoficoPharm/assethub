@@ -94,6 +94,15 @@
               @case ('mobile') {
                 <svg viewBox="0 0 24 24" fill="none"><rect x="7" y="2.5" width="10" height="19" rx="2"></rect><path d="M11 18.5h2"></path></svg>
               }
+              @case ('tablet') {
+                <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="3" width="16" height="18" rx="2"></rect><path d="M11 18h2"></path></svg>
+              }
+              @case ('usbFlash') {
+                <svg viewBox="0 0 24 24" fill="none"><rect x="7" y="9" width="10" height="13" rx="2"></rect><path d="M9 9V3h6v6M11 5.5h.01M13 5.5h.01"></path></svg>
+              }
+              @case ('usbModem') {
+                <svg viewBox="0 0 24 24" fill="none"><rect x="7" y="9" width="10" height="13" rx="2"></rect><path d="M9 9V5h6v4M8.5 4a5 5 0 0 1 7 0M6.5 2a8 8 0 0 1 11 0"></path></svg>
+              }
               @default {
                 <svg viewBox="0 0 24 24" fill="none"><rect x="4" y="5" width="16" height="10" rx="1.5"></rect><path d="M2 19h20"></path></svg>
               }
@@ -104,9 +113,59 @@
         </button>
       }
     </div>
-  } @else if (device.kind === 'sim') {
+  } @else if (hasSimFields(device)) {
     <div class="section-block">
-      <div class="section-title">SIM Line</div>
+      <div class="section-title">{{ kindTitle(device) }}</div>
+
+      @if (device.kind === 'usbModem') {
+        <div class="grid two-cols">
+          <div class="form-group">
+            <label>Brand <small>(Optional)</small></label>
+            <select
+              [name]="'brand' + i"
+              [(ngModel)]="device.brand"
+              [disabled]="loading"
+            >
+              <option value="">Select brand</option>
+              @for (item of brands; track item) {
+                <option [value]="item">{{ item }}</option>
+              }
+            </select>
+          </div>
+
+          <div class="form-group">
+            <label>Model <small>(Optional)</small></label>
+            <input
+              type="text"
+              [name]="'model' + i"
+              [(ngModel)]="device.model"
+              [disabled]="loading"
+              placeholder="e.g. E3372"
+            />
+          </div>
+        </div>
+
+        <div class="grid two-cols">
+          <div class="form-group">
+            <label>IMEI <span>*</span></label>
+            <input
+              type="text"
+              inputmode="numeric"
+              [name]="'imeiSerial' + i"
+              [(ngModel)]="device.imeiSerial"
+              [class.invalid]="imeiError(device) || isMissing(device, 'IMEI')"
+              [disabled]="loading"
+              placeholder="15 digits"
+            />
+            @if (isMissing(device, 'IMEI')) {
+              <div class="field-error" role="alert">{{ missingMessage(device, 'IMEI') }}</div>
+            }
+            @if (imeiError(device)) {
+              <div class="field-error" role="alert">{{ imeiError(device) }}</div>
+            }
+          </div>
+        </div>
+      }
 
       <div class="grid two-cols">
         <div class="form-group">
@@ -231,13 +290,121 @@
             [name]="'simDeviceName' + i"
             [(ngModel)]="device.deviceName"
             [disabled]="loading"
-            [placeholder]="simDefaultName(device) || 'Carrier - Phone Number'"
+            [placeholder]="defaultName(device) || defaultNamePattern(device)"
           />
-          <div class="hint-text">Leave empty to use "{{ simDefaultName(device) || 'Carrier - Phone Number' }}".</div>
+          <div class="hint-text">Leave empty to use "{{ defaultName(device) || defaultNamePattern(device) }}".</div>
         </div>
       </div>
     </div>
-  } @else if (device.kind === 'mobile') {
+  } @else if (device.kind === 'usbFlash') {
+    <div class="section-block">
+      <div class="section-title">USB Flash</div>
+
+      <div class="grid two-cols">
+        <div class="form-group">
+          <label>Brand <span>*</span></label>
+          <select
+            [name]="'brand' + i"
+            [(ngModel)]="device.brand"
+            [class.invalid]="isMissing(device, 'Brand')"
+            [disabled]="loading"
+          >
+            <option value="">Select brand</option>
+            @for (item of brands; track item) {
+              <option [value]="item">{{ item }}</option>
+            }
+          </select>
+          @if (isMissing(device, 'Brand')) {
+            <div class="field-error" role="alert">{{ missingMessage(device, 'Brand') }}</div>
+          }
+        </div>
+
+        <div class="form-group">
+          <label>Capacity <span>*</span></label>
+
+          <div class="select-add-row">
+            <select
+              [name]="'capacity' + i"
+              [(ngModel)]="device.storage1"
+              [class.invalid]="isMissing(device, 'Capacity')"
+              [disabled]="loading"
+            >
+              <option value="">Select capacity</option>
+              @for (item of capacityOptions; track item) {
+                <option [value]="item">{{ item }}</option>
+              }
+            </select>
+
+            <button
+              type="button"
+              class="add-mini-btn"
+              [disabled]="loading"
+              (click)="openAddCapacity(device)"
+            >
+              + Add
+            </button>
+          </div>
+
+          @if (isMissing(device, 'Capacity')) {
+            <div class="field-error" role="alert">{{ missingMessage(device, 'Capacity') }}</div>
+          }
+
+          @if (addCapacityFor === device) {
+            <div class="inline-add-box">
+              <input
+                type="text"
+                name="newCapacity"
+                [(ngModel)]="newCapacity"
+                placeholder="e.g. 2 TB"
+              />
+
+              <div class="inline-add-actions">
+                <button type="button" class="save-mini-btn" [disabled]="!newCapacity.trim()" (click)="addCapacity(device)">Add</button>
+                <button type="button" class="cancel-mini-btn" (click)="closeAddCapacity()">Cancel</button>
+              </div>
+            </div>
+          }
+        </div>
+      </div>
+
+      <div class="grid two-cols">
+        <div class="form-group">
+          <label>Serial Number <small>(Optional)</small></label>
+          <input
+            type="text"
+            [name]="'serialNumber' + i"
+            [(ngModel)]="device.serialNumber"
+            (ngModelChange)="onSerialInput(device)"
+            (blur)="checkSerial(i)"
+            [class.invalid]="device.serialError || device.batchError"
+            [disabled]="loading"
+            placeholder="Enter Serial Number"
+          />
+          @if (device.checkingSerial) {
+            <div class="field-hint">Checking serial number...</div>
+          }
+          @if (device.serialError) {
+            <div class="field-error" role="alert">{{ device.serialError }}</div>
+          }
+          @if (device.batchError) {
+            <div class="field-error" role="alert">{{ device.batchError }}</div>
+          }
+        </div>
+
+        <div class="form-group">
+          <label>Device Name <small>(Optional)</small></label>
+          <input
+            type="text"
+            [name]="'flashDeviceName' + i"
+            [(ngModel)]="device.deviceName"
+            [disabled]="loading"
+            [placeholder]="defaultName(device) || defaultNamePattern(device)"
+          />
+          <div class="hint-text">Leave empty to use "{{ defaultName(device) || defaultNamePattern(device) }}".</div>
+        </div>
+      </div>
+    </div>
+  } @else if (device.kind === 'mobile' || device.kind === 'tablet') {
     <div class="section-block">
       <div class="section-title">Identification</div>
 
@@ -249,12 +416,12 @@
             [name]="'deviceName' + i"
             [(ngModel)]="device.deviceName"
             [disabled]="loading"
-            placeholder="e.g. Ahmed Phone"
+            [placeholder]="device.kind === 'tablet' ? 'e.g. Sales Tablet' : 'e.g. Ahmed Phone'"
           />
         </div>
 
         <div class="form-group">
-          <label>IMEI <span>*</span></label>
+          <label>IMEI @if (device.kind === 'mobile') { <span>*</span> } @else { <small>(Optional)</small> }</label>
           <input
             type="text"
             inputmode="numeric"
@@ -274,6 +441,34 @@
       </div>
 
       <div class="grid two-cols">
+        @if (device.kind === 'tablet') {
+          <div class="form-group">
+            <label>Serial Number <span>*</span></label>
+            <input
+              type="text"
+              [name]="'serialNumber' + i"
+              [(ngModel)]="device.serialNumber"
+              (ngModelChange)="onSerialInput(device)"
+              (blur)="checkSerial(i)"
+              [class.invalid]="device.serialError || device.batchError || isMissing(device, 'Serial Number')"
+              [disabled]="loading"
+              placeholder="Enter Serial Number"
+            />
+            @if (isMissing(device, 'Serial Number')) {
+              <div class="field-error" role="alert">{{ missingMessage(device, 'Serial Number') }}</div>
+            }
+            @if (device.checkingSerial) {
+              <div class="field-hint">Checking serial number...</div>
+            }
+            @if (device.serialError) {
+              <div class="field-error" role="alert">{{ device.serialError }}</div>
+            }
+            @if (device.batchError) {
+              <div class="field-error" role="alert">{{ device.batchError }}</div>
+            }
+          </div>
+        }
+
         <div class="form-group">
           <label>Device Image</label>
 
@@ -369,7 +564,7 @@
             [(ngModel)]="device.model"
             [class.invalid]="isMissing(device, 'Model')"
             [disabled]="loading"
-            placeholder="e.g. Galaxy A55"
+            [placeholder]="device.kind === 'tablet' ? 'e.g. Galaxy Tab S9' : 'e.g. Galaxy A55'"
           />
           @if (isMissing(device, 'Model')) {
             <div class="field-error" role="alert">{{ missingMessage(device, 'Model') }}</div>
@@ -406,6 +601,28 @@
           </select>
         </div>
       </div>
+
+      @if (device.kind === 'tablet') {
+        <div class="grid two-cols">
+          <div class="form-group">
+            <label>Screen Size (inches) <small>(Optional)</small></label>
+            <input
+              type="number"
+              min="7"
+              max="100"
+              step="0.1"
+              [name]="'screenSizeInches' + i"
+              [(ngModel)]="device.screenSizeInches"
+              [class.invalid]="screenSizeError(device)"
+              [disabled]="loading"
+              placeholder="e.g. 11"
+            />
+            @if (screenSizeError(device)) {
+              <div class="field-error" role="alert">{{ screenSizeError(device) }}</div>
+            }
+          </div>
+        </div>
+      }
     </div>
   } @else {
     <div class="section-block">

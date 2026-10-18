@@ -29,36 +29,68 @@ export function serialInUseMessage(result: SerialCheckResult): string {
 /** Fields whose requirement depends on the device type. Mirrors the API rules. */
 export type RequiredDeviceField =
   | 'Device Type' | 'Serial Number' | 'RAM' | 'Storage' | 'CPU'
-  | 'Brand' | 'Model' | 'IMEI' | 'Carrier' | 'Phone Number';
+  | 'Brand' | 'Model' | 'IMEI' | 'Carrier' | 'Phone Number' | 'Capacity';
 
 export const SIM_LINE_TYPE = 'SIM Line';
 export const MOBILE_TYPE = 'Mobile';
+export const TABLET_TYPE = 'Tablet';
+export const USB_FLASH_TYPE = 'USB Flash';
+/** A 4G internet flash with a SIM inside: IMEI plus the SIM Line fields. */
+export const USB_MODEM_TYPE = 'USB Modem';
 
 export const SIM_CARRIERS = ['Vodafone', 'Orange', 'Etisalat', 'WE'];
 
-/** Which Add/Edit form a device uses: SIM Line and Mobile have their own; everything else is a "Device". */
-export type DeviceFormKind = 'sim' | 'mobile' | 'device';
+export const USB_FLASH_CAPACITIES = ['8 GB', '16 GB', '32 GB', '64 GB', '128 GB', '256 GB', '512 GB', '1 TB'];
+
+/**
+ * Which Add/Edit form a device uses. SIM Line, Mobile, Tablet, USB Flash and USB Modem have
+ * their own; everything else is a "Device".
+ */
+export type DeviceFormKind = 'sim' | 'mobile' | 'tablet' | 'usbFlash' | 'usbModem' | 'device';
+
+/** The DeviceType each dedicated form saves. */
+export const KIND_TYPES: Record<Exclude<DeviceFormKind, 'device'>, string> = {
+  sim: SIM_LINE_TYPE,
+  mobile: MOBILE_TYPE,
+  tablet: TABLET_TYPE,
+  usbFlash: USB_FLASH_TYPE,
+  usbModem: USB_MODEM_TYPE
+};
 
 /** Device types (case-insensitive) that need RAM, Storage and CPU. */
 const TYPES_REQUIRING_HARDWARE = ['laptop', 'desktop'];
 
-/** Device types (case-insensitive) that may be saved without a serial number. A Mobile has an IMEI instead. */
-const TYPES_WITHOUT_SERIAL = ['bag', 'sim line', 'mobile'];
+/** Device types (case-insensitive) that may be saved without a serial number. Mobile and USB Modem have an IMEI instead. */
+const TYPES_WITHOUT_SERIAL = ['bag', 'sim line', 'mobile', 'usb flash', 'usb modem'];
 
 const normalizeType = (deviceType: string | null | undefined) => (deviceType ?? '').trim().toLowerCase();
 
 export function formKindForType(deviceType: string | null | undefined): DeviceFormKind {
   const type = normalizeType(deviceType);
-  if (type === SIM_LINE_TYPE.toLowerCase()) return 'sim';
-  if (type === MOBILE_TYPE.toLowerCase()) return 'mobile';
-  return 'device';
+  const kind = (Object.keys(KIND_TYPES) as (keyof typeof KIND_TYPES)[]).find(k => KIND_TYPES[k].toLowerCase() === type);
+  return kind ?? 'device';
+}
+
+/** SIM Line and USB Modem keep a carrier, phone number and plan. */
+export function hasSimFields(kind: DeviceFormKind | null | undefined): boolean {
+  return kind === 'sim' || kind === 'usbModem';
+}
+
+/** Forms with a serial field (Mobile has an IMEI instead). */
+export function hasSerialField(kind: DeviceFormKind | null | undefined): boolean {
+  return !!kind && kind !== 'mobile';
+}
+
+/** Forms with an IMEI field that must be 15 digits when given. */
+export function hasImeiField(kind: DeviceFormKind | null | undefined): boolean {
+  return kind === 'mobile' || kind === 'tablet' || kind === 'usbModem';
 }
 
 export function requiresHardware(deviceType: string | null | undefined): boolean {
   return TYPES_REQUIRING_HARDWARE.includes(normalizeType(deviceType));
 }
 
-/** Every type except Bag, SIM Line and Mobile needs a serial (also while no type is chosen yet). */
+/** Every type except Bag, SIM Line, Mobile, USB Flash and USB Modem needs a serial (also while no type is chosen yet). */
 export function requiresSerial(deviceType: string | null | undefined): boolean {
   return !TYPES_WITHOUT_SERIAL.includes(normalizeType(deviceType));
 }
@@ -93,6 +125,17 @@ export function simLineDefaultName(carrier: string | null | undefined, phoneNumb
   return carrier && number ? `${carrier} - ${number}` : '';
 }
 
+/** The name the API gives a USB Modem saved without one. */
+export function usbModemDefaultName(carrier: string | null | undefined, phoneNumber: string | null | undefined): string {
+  const number = normalizePhoneNumber(phoneNumber);
+  return carrier && number ? `${carrier} Modem - ${number}` : '';
+}
+
+/** The name the API gives a USB Flash saved without one. */
+export function usbFlashDefaultName(brand: string | null | undefined, capacity: string | null | undefined): string {
+  return brand?.trim() && capacity?.trim() ? `${brand.trim()} ${capacity.trim()} Flash` : '';
+}
+
 /** For Laptop/Desktop hardware, "N/A" is not a value. */
 function isRealValue(value: string | null | undefined): boolean {
   const text = (value ?? '').trim();
@@ -103,14 +146,15 @@ export interface RequiredDeviceValues {
   deviceType: string | null | undefined;
   serialNumber: string | null | undefined;
   ram: string | null | undefined;
-  /** The value sent as Storage (Storage 1, else Storage 2). */
+  /** The value sent as Storage (Storage 1, else Storage 2; a USB Flash's capacity). */
   storage: string | null | undefined;
   cpu: string | null | undefined;
-  /** Mobile only. */
+  /** Mobile, Tablet, USB Flash. */
   brand?: string | null;
   model?: string | null;
+  /** Mobile, USB Modem. */
   imeiSerial?: string | null;
-  /** SIM Line only. */
+  /** SIM Line, USB Modem. */
   simCarrier?: string | null;
   phoneNumber?: string | null;
 }
@@ -122,16 +166,24 @@ export function missingDeviceFields(values: RequiredDeviceValues): RequiredDevic
 
   if (!values.deviceType?.trim()) missing.push('Device Type');
 
-  if (kind === 'sim') {
+  if (kind === 'usbModem' && !normalizeImei(values.imeiSerial)) missing.push('IMEI');
+
+  if (hasSimFields(kind)) {
     if (!values.simCarrier?.trim()) missing.push('Carrier');
     if (!normalizePhoneNumber(values.phoneNumber)) missing.push('Phone Number');
     return missing;
   }
 
-  if (kind === 'mobile') {
+  if (kind === 'mobile' || kind === 'tablet') {
     if (!isRealValue(values.brand)) missing.push('Brand');
     if (!isRealValue(values.model)) missing.push('Model');
-    if (!normalizeImei(values.imeiSerial)) missing.push('IMEI');
+  }
+
+  if (kind === 'mobile' && !normalizeImei(values.imeiSerial)) missing.push('IMEI');
+
+  if (kind === 'usbFlash') {
+    if (!isRealValue(values.brand)) missing.push('Brand');
+    if (!isRealValue(values.storage)) missing.push('Capacity');
   }
 
   if (requiresSerial(values.deviceType) && !normalizeSerial(values.serialNumber)) missing.push('Serial Number');
@@ -149,7 +201,7 @@ export function missingDeviceFields(values: RequiredDeviceValues): RequiredDevic
 export function missingFieldMessage(field: RequiredDeviceField, deviceType: string): string {
   if (field === 'Device Type') return 'Device Type is required.';
   if (field === 'Serial Number') return `Serial Number is required for ${deviceType || 'this device type'}.`;
-  if (field === 'Carrier' || field === 'Phone Number' || field === 'IMEI') return `${field} is required.`;
+  if (field === 'Carrier' || field === 'Phone Number' || field === 'IMEI' || field === 'Capacity') return `${field} is required.`;
   if (field === 'Brand' || field === 'Model') return `${field} is required for ${deviceType}.`;
   return `${field} is required for ${deviceType} (N/A is not accepted).`;
 }

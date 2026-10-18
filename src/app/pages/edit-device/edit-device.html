@@ -25,9 +25,42 @@
     </div>
 
     <div class="form-card">
-      @if (formKind === 'sim') {
+      @if (hasSimFields) {
       <div class="section-block">
-        <div class="section-title">SIM Line</div>
+        <div class="section-title">{{ kindTitle }}</div>
+
+        @if (formKind === 'usbModem') {
+          <div class="grid two-cols">
+            <div class="form-group">
+              <label>Brand <small>(Optional)</small></label>
+              <select name="brand" [(ngModel)]="brand">
+                <option value="">Select brand</option>
+                @for (item of brands; track item) {
+                  <option [value]="item">{{ item }}</option>
+                }
+              </select>
+            </div>
+
+            <div class="form-group">
+              <label>Model <small>(Optional)</small></label>
+              <input type="text" name="model" [(ngModel)]="model" placeholder="e.g. E3372" />
+            </div>
+          </div>
+
+          <div class="grid two-cols">
+            <div class="form-group">
+              <label>IMEI <span>*</span></label>
+              <input type="text" inputmode="numeric" name="imeiSerial" [(ngModel)]="imeiSerial"
+                     [class.invalid]="imeiError || isMissing('IMEI')" placeholder="15 digits" />
+              @if (isMissing('IMEI')) {
+                <div class="field-error" role="alert">{{ missingMessage('IMEI') }}</div>
+              }
+              @if (imeiError) {
+                <div class="field-error" role="alert">{{ imeiError }}</div>
+              }
+            </div>
+          </div>
+        }
 
         <div class="grid two-cols">
           <div class="form-group">
@@ -106,12 +139,82 @@
         <div class="grid one-col">
           <div class="form-group">
             <label>Device Name <small>(Optional)</small></label>
-            <input type="text" name="deviceName" [(ngModel)]="deviceName" [placeholder]="simDefaultName || 'Carrier - Phone Number'" />
-            <div class="hint-text">Leave empty to use "{{ simDefaultName || 'Carrier - Phone Number' }}".</div>
+            <input type="text" name="deviceName" [(ngModel)]="deviceName" [placeholder]="defaultName || defaultNamePattern" />
+            <div class="hint-text">Leave empty to use "{{ defaultName || defaultNamePattern }}".</div>
           </div>
         </div>
       </div>
-      } @else if (formKind === 'mobile') {
+      } @else if (formKind === 'usbFlash') {
+      <div class="section-block">
+        <div class="section-title">USB Flash</div>
+
+        <div class="grid two-cols">
+          <div class="form-group">
+            <label>Brand <span>*</span></label>
+            <select name="brand" [(ngModel)]="brand" [class.invalid]="isMissing('Brand')">
+              <option value="">Select brand</option>
+              @for (item of brands; track item) {
+                <option [value]="item">{{ item }}</option>
+              }
+            </select>
+            @if (isMissing('Brand')) {
+              <div class="field-error" role="alert">{{ missingMessage('Brand') }}</div>
+            }
+          </div>
+
+          <div class="form-group">
+            <label>Capacity <span>*</span></label>
+
+            <div class="select-add-row">
+              <select name="capacity" [(ngModel)]="storage1" [class.invalid]="isMissing('Capacity')">
+                <option value="">Select capacity</option>
+                @for (item of capacityOptions; track item) {
+                  <option [value]="item">{{ item }}</option>
+                }
+              </select>
+
+              <button type="button" class="add-mini-btn" (click)="showAddCapacity = true">
+                + Add
+              </button>
+            </div>
+
+            @if (isMissing('Capacity')) {
+              <div class="field-error" role="alert">{{ missingMessage('Capacity') }}</div>
+            }
+
+            @if (showAddCapacity) {
+              <div class="inline-add-box">
+                <input type="text" name="newCapacity" [(ngModel)]="newCapacity" placeholder="e.g. 2 TB" />
+                <div class="inline-add-actions">
+                  <button type="button" class="save-mini-btn" [disabled]="!newCapacity.trim()" (click)="addCapacity()">Add</button>
+                  <button type="button" class="cancel-mini-btn" (click)="showAddCapacity = false">Cancel</button>
+                </div>
+              </div>
+            }
+          </div>
+        </div>
+
+        <div class="grid two-cols">
+          <div class="form-group">
+            <label>Serial Number <small>(Optional)</small></label>
+            <input type="text" name="serialNumber" [(ngModel)]="serialNumber" (ngModelChange)="onSerialInput()" (blur)="checkSerial()"
+                   [class.invalid]="serialError" />
+            @if (checkingSerial) {
+              <div class="field-hint">Checking serial number...</div>
+            }
+            @if (serialError) {
+              <div class="field-error" role="alert">{{ serialError }}</div>
+            }
+          </div>
+
+          <div class="form-group">
+            <label>Device Name <small>(Optional)</small></label>
+            <input type="text" name="deviceName" [(ngModel)]="deviceName" [placeholder]="defaultName || defaultNamePattern" />
+            <div class="hint-text">Leave empty to use "{{ defaultName || defaultNamePattern }}".</div>
+          </div>
+        </div>
+      </div>
+      } @else if (formKind === 'mobile' || formKind === 'tablet') {
       <div class="section-block">
         <div class="section-title">Identification</div>
 
@@ -122,7 +225,7 @@
           </div>
 
           <div class="form-group">
-            <label>IMEI <span>*</span></label>
+            <label>IMEI @if (formKind === 'mobile') { <span>*</span> } @else { <small>(Optional)</small> }</label>
             <input type="text" inputmode="numeric" name="imeiSerial" [(ngModel)]="imeiSerial"
                    [class.invalid]="imeiError || isMissing('IMEI')" placeholder="15 digits" />
             @if (isMissing('IMEI')) {
@@ -135,6 +238,23 @@
         </div>
 
         <div class="grid two-cols">
+          @if (formKind === 'tablet') {
+            <div class="form-group">
+              <label>Serial Number <span>*</span></label>
+              <input type="text" name="serialNumber" [(ngModel)]="serialNumber" (ngModelChange)="onSerialInput()" (blur)="checkSerial()"
+                     [class.invalid]="serialError || isMissing('Serial Number')" />
+              @if (isMissing('Serial Number')) {
+                <div class="field-error" role="alert">{{ missingMessage('Serial Number') }}</div>
+              }
+              @if (checkingSerial) {
+                <div class="field-hint">Checking serial number...</div>
+              }
+              @if (serialError) {
+                <div class="field-error" role="alert">{{ serialError }}</div>
+              }
+            </div>
+          }
+
           <div class="form-group">
             <label>Device Image</label>
 
@@ -190,7 +310,8 @@
 
           <div class="form-group">
             <label>Model <span>*</span></label>
-            <input type="text" name="model" [(ngModel)]="model" [class.invalid]="isMissing('Model')" placeholder="e.g. Galaxy A55" />
+            <input type="text" name="model" [(ngModel)]="model" [class.invalid]="isMissing('Model')"
+                   [placeholder]="formKind === 'tablet' ? 'e.g. Galaxy Tab S9' : 'e.g. Galaxy A55'" />
             @if (isMissing('Model')) {
               <div class="field-error" role="alert">{{ missingMessage('Model') }}</div>
             }
@@ -218,6 +339,19 @@
             </select>
           </div>
         </div>
+
+        @if (formKind === 'tablet') {
+          <div class="grid two-cols">
+            <div class="form-group">
+              <label>Screen Size (inches) <small>(Optional)</small></label>
+              <input type="number" min="7" max="100" step="0.1" name="screenSizeInches" [(ngModel)]="screenSizeInches"
+                     [class.invalid]="screenSizeError" placeholder="e.g. 11" />
+              @if (screenSizeError) {
+                <div class="field-error" role="alert">{{ screenSizeError }}</div>
+              }
+            </div>
+          </div>
+        }
       </div>
       } @else {
       <div class="section-block">
