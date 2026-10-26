@@ -103,7 +103,7 @@ describe('EditDevice branch, System section and delete dialog (Phase 6)', () => 
 
   it('refreshes the System section from a new scan of the same machine', async () => {
     await setup();
-    const file = new File([JSON.stringify({ serviceTag: 'cl7wnl3', osName: 'Microsoft Windows 11 Pro', osBuild: '22631.4317', win11Ready: true })], 'scan.json');
+    const file = new File([JSON.stringify({ serviceTag: 'cl7wnl3', osName: 'Microsoft Windows 11 Pro', osBuild: '22631.4317', win11Ready: true })], 'assethub-HQ-LAP-03.json');
     const input = document.createElement('input');
     Object.defineProperty(input, 'files', { value: [file] });
 

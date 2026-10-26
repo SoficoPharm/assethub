@@ -27,8 +27,8 @@ describe('AddDevice branch and System section (Phase 6)', () => {
   const card = () => el.querySelector<HTMLElement>('.device-card')!;
   const systemSection = () => card().querySelector('app-device-system-info');
 
-  async function importScan(scan: Record<string, unknown>) {
-    const file = new File([JSON.stringify(scan)], 'assethub-device-info.json', { type: 'application/json' });
+  async function importScan(scan: Record<string, unknown>, fileName = 'assethub-HQ-DEV-SAP-GJAM.json') {
+    const file = new File([JSON.stringify(scan)], fileName, { type: 'application/json' });
     const input = document.createElement('input');
     Object.defineProperty(input, 'files', { value: [file] });
 
@@ -105,9 +105,17 @@ describe('AddDevice branch and System section (Phase 6)', () => {
     expect(body.get('Win11Ready')).toBe('');
   });
 
+  it('reads the console user from a file named assethub-<PC name>.json', async () => {
+    await importScan({ ...SCAN, userName: 'Sara.Omar', userDomain: 'SOFICOPHARM\\Sara.Omar' }, 'assethub-HQ-PC-17.json');
+
+    expect(component.devicesToAdd[0].deviceName).toBe('HQ-DEV-SAP-GJAM');
+    expect(component.devicesToAdd[0].internalNotes).toContain('Username: Sara.Omar');
+    expect(component.devicesToAdd[0].internalNotes).toContain('User Domain: SOFICOPHARM\\Sara.Omar');
+  });
+
   it('still reads a file from the old script', async () => {
     const { osBuild, tpmVersion, secureBoot, win11Ready, scanDate, ...old } = SCAN;
-    await importScan({ ...old, ipv4: '10.50.12.103', gpu: 'Intel(R) Iris(R) Xe Graphics' });
+    await importScan({ ...old, ipv4: '10.50.12.103', gpu: 'Intel(R) Iris(R) Xe Graphics' }, 'assethub-device-info.json');
 
     expect(component.devicesToAdd[0].gpu).toBe('Intel(R) Iris(R) Xe Graphics');
     expect(component.devicesToAdd[0].os.osName).toBe('Microsoft Windows 10 Pro');
