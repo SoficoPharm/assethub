@@ -4,26 +4,61 @@ import { CommonModule } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
-import { DEVICE_STATUSES, DeviceRow, DevicesService, normalizePhoneNumber } from '../../services/devices.service';
+import {
+  DEVICE_STATUSES,
+  BulkDeleteResponse,
+  DeviceRow,
+  DevicesService,
+  OS_FAMILIES,
+  canUpgradeToWindows11,
+  normalizePhoneNumber,
+  osFamily,
+  osLabel
+} from '../../services/devices.service';
+import { ALL_BRANCHES, Branch, BranchesService, NO_BRANCH_FILTER, matchesBranchFilter } from '../../services/branches.service';
+import { NotificationService } from '../../core/notification.service';
+import { AppDatePipe } from '../../core/app-date';
+import { DeleteDevicesDialog, DeviceToDelete, bulkDeleteSummary } from '../../shared/delete-devices-dialog/delete-devices-dialog';
 
 @Component({
   selector: 'app-devices-list',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule],
+  imports: [CommonModule, RouterLink, FormsModule, DeleteDevicesDialog, AppDatePipe],
   templateUrl: './devices-list.html',
   styleUrls: ['./devices-list.scss']
 })
 export class DevicesList implements OnInit {
   protected readonly auth = inject(AuthService);
+  private readonly notify = inject(NotificationService);
+  private readonly branchesService = inject(BranchesService);
+
+  readonly allBranches = ALL_BRANCHES;
+  readonly noBranch = NO_BRANCH_FILTER;
 
   searchText = '';
   selectedStatus = 'All';
   selectedType = 'All';
+  selectedBranch = ALL_BRANCHES;
+  selectedOs = 'All';
 
   statuses: string[] = ['All', ...DEVICE_STATUSES];
   types = ['All', 'Mobile', 'Laptop', 'Tablet', 'Desktop', 'Bag', 'SIM Line', 'USB Flash', 'USB Modem'];
+  osFilters: string[] = ['All', ...OS_FAMILIES];
 
   devices: DeviceRow[] = [];
+  branches: Branch[] = [];
+
+  /** SuperAdmin only: deleted devices are listed too, with a Restore button. */
+  showDeleted = false;
+
+  /** Codes of the checked rows. */
+  selectedCodes = new Set<string>();
+
+  /** Devices in the open delete dialog; null when it is closed. */
+  deleteDialogDevices: DeviceToDelete[] | null = null;
+  deleting = false;
+  deleteResult: BulkDeleteResponse | null = null;
+  restoringCode: string | null = null;
 
   loading = false;
   errorMessage = '';
@@ -38,13 +73,14 @@ export class DevicesList implements OnInit {
 
   ngOnInit(): void {
     this.loadDevices();
+    this.loadBranches();
   }
 
   loadDevices(): void {
     this.loading = true;
     this.errorMessage = '';
 
-    this.devicesService.getDevices()
+    this.devicesService.getDevices(this.showDeleted)
       .pipe(
         finalize(() => {
           this.loading = false;
@@ -58,6 +94,7 @@ export class DevicesList implements OnInit {
             imageUrl: this.normalizeImageUrl(device.imageUrl)
           }));
 
+          this.selectedCodes.clear();
           this.page = 1;
           this.cdr.detectChanges();
         },
@@ -66,6 +103,17 @@ export class DevicesList implements OnInit {
           this.errorMessage = `Failed to load devices. Status: ${err.status || 'error'}`;
         }
       });
+  }
+
+  private loadBranches(): void {
+    this.branchesService.getBranches().subscribe({
+      next: branches => {
+        this.branches = branches ?? [];
+        this.cdr.detectChanges();
+      },
+      // Not blocking: the list works without the branch filter options.
+      error: err => console.error('Branches error:', err)
+    });
   }
 
   private normalizeImageUrl(imageUrl?: string): string {
@@ -97,6 +145,9 @@ export class DevicesList implements OnInit {
       const carrier = device.simCarrier ?? '';
       const serialNumber = device.serialNumber ?? '';
       const plan = device.simPlanName ?? '';
+      const branchName = device.branchName ?? '';
+      const branchCode = device.branchCode ?? '';
+      const os = `${device.osName ?? ''} ${this.osText(device)}`;
 
       const matchesSearch =
         !search ||
@@ -111,6 +162,9 @@ export class DevicesList implements OnInit {
         carrier.toLowerCase().includes(search) ||
         serialNumber.toLowerCase().includes(search) ||
         plan.toLowerCase().includes(search) ||
+        branchName.toLowerCase().includes(search) ||
+        branchCode.toLowerCase().includes(search) ||
+        os.toLowerCase().includes(search) ||
         (!!compactSearch && (imei.toLowerCase().includes(compactSearch) || phoneNumber.includes(compactSearch)));
 
       const matchesStatus =
@@ -119,8 +173,23 @@ export class DevicesList implements OnInit {
       const matchesType =
         this.selectedType === 'All' || type === this.selectedType;
 
-      return matchesSearch && matchesStatus && matchesType;
+      return matchesSearch && matchesStatus && matchesType
+        && matchesBranchFilter(this.selectedBranch, device.branchId) && this.matchesOs(device);
     });
+  }
+
+  /**
+   * Windows 10 / Windows 11 by OS name. "Unknown" lists Laptops and Desktops whose OS isn't
+   * Windows 10 or 11 (or isn't known), not phones, SIMs and bags.
+   */
+  private matchesOs(device: DeviceRow): boolean {
+    if (this.selectedOs === 'All') return true;
+
+    const family = osFamily(device.osName);
+    if (this.selectedOs !== 'Unknown') return family === this.selectedOs;
+
+    const type = (device.type ?? '').toLowerCase();
+    return family === 'Unknown' && (type === 'laptop' || type === 'desktop');
   }
 
   get pagedDevices(): DeviceRow[] {
@@ -151,11 +220,23 @@ export class DevicesList implements OnInit {
     this.page = 1;
   }
 
+  setOs(os: string): void {
+    this.selectedOs = os;
+    this.page = 1;
+  }
+
   clearFilters(): void {
     this.searchText = '';
     this.selectedStatus = 'All';
     this.selectedType = 'All';
+    this.selectedBranch = ALL_BRANCHES;
+    this.selectedOs = 'All';
     this.page = 1;
+  }
+
+  toggleShowDeleted(): void {
+    this.showDeleted = !this.showDeleted;
+    this.loadDevices();
   }
 
   goToPage(page: number): void {
@@ -163,8 +244,124 @@ export class DevicesList implements OnInit {
     this.page = page;
   }
 
+  // ---- Selection and delete ----
+
+  /** Deleted rows (in "Show deleted") can't be selected. */
+  canSelect(device: DeviceRow): boolean {
+    return this.auth.canDelete() && !device.isDeleted;
+  }
+
+  isSelected(device: DeviceRow): boolean {
+    return this.selectedCodes.has(device.code);
+  }
+
+  toggleSelected(device: DeviceRow): void {
+    if (!this.canSelect(device)) return;
+
+    if (this.selectedCodes.has(device.code)) this.selectedCodes.delete(device.code);
+    else this.selectedCodes.add(device.code);
+  }
+
+  /** The checked devices that the current filters still show. */
+  get selectedDevices(): DeviceRow[] {
+    return this.filteredDevices.filter(d => this.selectedCodes.has(d.code));
+  }
+
+  private get selectableFiltered(): DeviceRow[] {
+    return this.filteredDevices.filter(d => this.canSelect(d));
+  }
+
+  /** "Select all" covers every device the filters show, on every page. */
+  get allSelected(): boolean {
+    const selectable = this.selectableFiltered;
+    return selectable.length > 0 && selectable.every(d => this.selectedCodes.has(d.code));
+  }
+
+  get someSelected(): boolean {
+    return this.selectedDevices.length > 0 && !this.allSelected;
+  }
+
+  toggleSelectAll(): void {
+    if (this.allSelected) {
+      this.selectableFiltered.forEach(d => this.selectedCodes.delete(d.code));
+    } else {
+      this.selectableFiltered.forEach(d => this.selectedCodes.add(d.code));
+    }
+  }
+
+  openDeleteSelected(): void {
+    const devices = this.selectedDevices;
+    if (!devices.length) return;
+
+    this.deleteResult = null;
+    this.deleteDialogDevices = devices.map(d => ({ code: d.code, name: d.name }));
+  }
+
+  confirmDelete(): void {
+    if (!this.deleteDialogDevices || this.deleting) return;
+
+    this.deleting = true;
+
+    this.devicesService.bulkDelete(this.deleteDialogDevices.map(d => d.code))
+      .pipe(finalize(() => {
+        this.deleting = false;
+        this.cdr.detectChanges();
+      }))
+      .subscribe({
+        next: result => {
+          this.deleteResult = result;
+          const summary = bulkDeleteSummary(result);
+          if (result.skipped > 0) this.notify.error(summary);
+          else this.notify.success(summary);
+          this.loadDevices();
+        },
+        error: err => {
+          this.notify.apiError(err, 'Failed to delete the devices.');
+          this.closeDeleteDialog();
+        }
+      });
+  }
+
+  closeDeleteDialog(): void {
+    if (this.deleting) return;
+    this.deleteDialogDevices = null;
+    this.deleteResult = null;
+  }
+
+  restore(device: DeviceRow): void {
+    if (this.restoringCode) return;
+    if (!confirm(`Restore ${device.code} (${device.name})?`)) return;
+
+    this.restoringCode = device.code;
+
+    this.devicesService.restoreDevice(device.code)
+      .pipe(finalize(() => {
+        this.restoringCode = null;
+        this.cdr.detectChanges();
+      }))
+      .subscribe({
+        next: () => {
+          this.notify.success(`${device.code} restored`);
+          this.loadDevices();
+        },
+        error: err => this.notify.apiError(err, 'Failed to restore the device.')
+      });
+  }
+
+  // ---- Display ----
+
   getStatusClass(status: string): string {
     return (status || '').toLowerCase();
+  }
+
+  /** "Windows 11 23H2", or '' when the OS is not known. */
+  osText(device: DeviceRow): string {
+    return osLabel(device);
+  }
+
+  /** Windows 10 machine that meets the Windows 11 requirements (from its last scan). */
+  canUpgrade(device: DeviceRow): boolean {
+    return canUpgradeToWindows11(device);
   }
 
   /** e.g. 15.6" (or '' when unknown). */
@@ -187,6 +384,17 @@ export class DevicesList implements OnInit {
       this.accessoryLine('Printer', device.printer, device.printerSerial),
       this.accessoryLine('Scanner', device.scanner, device.scannerSerial),
       this.accessoryLine('Headphone', device.headphone, device.headphoneSerial)
+    ].filter(Boolean).join('\n');
+  }
+
+  /** Hover text on the OS cell. */
+  osTooltip(device: DeviceRow): string {
+    return [
+      device.osName ?? '',
+      device.osBuild ? `Build: ${device.osBuild}` : device.osVersion ? `Version: ${device.osVersion}` : '',
+      device.tpmVersion ? `TPM: ${device.tpmVersion}` : '',
+      device.secureBoot === true ? 'Secure Boot: on' : device.secureBoot === false ? 'Secure Boot: off' : '',
+      device.win11Ready === false && osFamily(device.osName) === 'Windows 10' ? 'Not ready for Windows 11' : ''
     ].filter(Boolean).join('\n');
   }
 

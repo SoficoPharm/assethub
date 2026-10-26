@@ -1,0 +1,60 @@
+<div class="dialog-backdrop" (click)="close()">
+  <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="delete-devices-title" (click)="$event.stopPropagation()">
+    <h2 id="delete-devices-title">{{ title }}</h2>
+
+    @if (!result) {
+      <p class="dialog-text">
+        @if (devices.length === 1) {
+          This device will be hidden from lists, the dashboard and reports. Its assignment history is kept.
+        } @else {
+          These devices will be hidden from lists, the dashboard and reports. Their assignment history is kept.
+        }
+        Assigned devices are skipped. A SuperAdmin can restore deleted devices.
+      </p>
+
+      <ul class="device-list">
+        @for (device of devices; track device.code) {
+          <li><span class="code">{{ device.code }}</span> {{ device.name }}</li>
+        }
+      </ul>
+
+      <div class="dialog-actions">
+        <button type="button" class="secondary-btn" [disabled]="busy" (click)="close()">Cancel</button>
+        <button type="button" class="danger-btn" [disabled]="busy" (click)="confirmed.emit()">
+          @if (busy) {
+            Deleting...
+          } @else {
+            Delete {{ devices.length === 1 ? 'device' : devices.length + ' devices' }}
+          }
+        </button>
+      </div>
+    } @else {
+      <p class="dialog-summary" [class.has-skipped]="result.skipped > 0">{{ summary }}</p>
+
+      @if (skipped.length) {
+        <div class="list-title">Not deleted</div>
+        <ul class="device-list skipped">
+          @for (item of skipped; track item.code) {
+            <li>
+              <span class="code">{{ item.code }}</span> {{ item.name }}
+              <div class="reason">{{ item.reason }}</div>
+            </li>
+          }
+        </ul>
+      }
+
+      @if (deleted.length) {
+        <div class="list-title">Deleted</div>
+        <ul class="device-list">
+          @for (item of deleted; track item.code) {
+            <li><span class="code">{{ item.code }}</span> {{ item.name }}</li>
+          }
+        </ul>
+      }
+
+      <div class="dialog-actions">
+        <button type="button" class="primary-btn" (click)="close()">Close</button>
+      </div>
+    }
+  </div>
+</div>

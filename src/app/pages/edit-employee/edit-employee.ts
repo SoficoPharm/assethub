@@ -7,6 +7,7 @@ import { Router, ActivatedRoute } from '@angular/router';
 import { finalize } from 'rxjs';
 import { EmployeesService, emailFormatError } from '../../services/employees.service';
 import { DepartmentsService } from '../../services/departments.service';
+import { Branch, BranchesService, branchLabel, selectableBranches } from '../../services/branches.service';
 
 @Component({
   selector: 'app-edit-employee',
@@ -41,6 +42,12 @@ export class EditEmployee implements OnInit {
 
   departments: string[] = [];
 
+  branchId: number | null = null;
+  /** The branch the employee had when loaded: it stays selectable even if it is now inactive. */
+  currentBranchId: number | null = null;
+  private allBranches: Branch[] = [];
+  private readonly branchesService = inject(BranchesService);
+
   loading = false;
   saving = false;
   deleting = false;
@@ -66,6 +73,26 @@ export class EditEmployee implements OnInit {
 
     this.loadUser();
     this.loadDepartments();
+    this.loadBranches();
+  }
+
+  private loadBranches(): void {
+    this.branchesService.getBranches().subscribe({
+      next: branches => {
+        this.allBranches = branches ?? [];
+        this.cdr.detectChanges();
+      },
+      error: err => this.notify.apiError(err, 'Failed to load branches.')
+    });
+  }
+
+  /** Active branches, plus the employee's own branch even if it is now inactive. */
+  get branchOptions(): Branch[] {
+    return selectableBranches(this.allBranches, this.currentBranchId);
+  }
+
+  branchLabel(branch: Branch): string {
+    return branchLabel(branch) + (branch.isActive ? '' : ' (inactive)');
   }
 
   loadUser(): void {
@@ -84,6 +111,8 @@ export class EditEmployee implements OnInit {
           this.employeeId = user.employeeId || '';
           this.userDomain = user.userDomain || '';
           this.department = user.department || '';
+          this.branchId = user.branchId ?? null;
+          this.currentBranchId = this.branchId;
           this.jobTitle = user.jobTitle || user.title || '';
           this.imageUrl = user.imageUrl || '';
           this.imagePreview = user.imageUrl || '';
@@ -123,6 +152,7 @@ export class EditEmployee implements OnInit {
       email: this.email.trim(),
       employeeId: this.employeeId.trim(),
       userDomain: this.userDomain.trim(),
+      branchId: this.branchId,
       department: this.department || '',
       jobTitle: this.jobTitle || '',
       images: this.imagePreview ? 1 : 0,

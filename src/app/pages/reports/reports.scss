@@ -17,7 +17,9 @@
 
 .reports-toolbar {
   display: flex;
+  align-items: center;
   justify-content: flex-end;
+  flex-wrap: wrap;
   gap: 12px;
   margin-bottom: 16px;
 }
@@ -287,5 +289,77 @@
 
   .right-grid {
     grid-template-rows: auto;
+  }
+}
+.page-header.with-filter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.branch-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #667085;
+  font-size: 13px;
+
+  select {
+    height: 38px;
+    padding: 0 10px;
+    border: 1px solid #e4e7ec;
+    border-radius: 8px;
+    background: #fff;
+    color: #344054;
+    font-size: 13px;
+  }
+}
+
+.windows-card {
+  margin-top: 18px;
+  overflow-x: auto;
+}
+
+.card-note {
+  margin: -10px 0 14px;
+  color: #667085;
+  font-size: 13px;
+}
+
+.windows-table {
+  width: 100%;
+  min-width: 560px;
+  border-collapse: collapse;
+  font-size: 14px;
+
+  th,
+  td {
+    padding: 10px 12px;
+    border-bottom: 1px solid #eef1f4;
+    text-align: right;
+  }
+
+  th:first-child,
+  td:first-child {
+    text-align: left;
+  }
+
+  th {
+    color: #667085;
+    font-size: 12px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+
+  td.ready {
+    color: #175cd3;
+    font-weight: 700;
+  }
+
+  tfoot td {
+    border-bottom: 0;
+    font-weight: 700;
   }
 }

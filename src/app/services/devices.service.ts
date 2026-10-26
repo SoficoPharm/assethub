@@ -14,6 +14,8 @@ export interface SerialCheckResult {
   exists: boolean;
   deviceCode: string | null;
   deviceName: string | null;
+  /** The owner is a deleted device (it keeps its serial and can be restored). */
+  isDeleted?: boolean;
 }
 
 /** Same rule as the API: trim, upper-case, empty means "no serial". */
@@ -23,7 +25,135 @@ export function normalizeSerial(serial: string | null | undefined): string {
 
 /** Inline error text for a serial already used by another device. */
 export function serialInUseMessage(result: SerialCheckResult): string {
-  return `Already used by ${result.deviceCode} - ${result.deviceName}`;
+  return result.isDeleted
+    ? `Already used by ${result.deviceCode} - ${result.deviceName}, a deleted device. A SuperAdmin can restore it from Devices → Show deleted.`
+    : `Already used by ${result.deviceCode} - ${result.deviceName}`;
+}
+
+export type OsFamily = 'Windows 10' | 'Windows 11' | 'Unknown';
+
+export const OS_FAMILIES: OsFamily[] = ['Windows 10', 'Windows 11', 'Unknown'];
+
+/** Same rule as the API (OsInfo.Family): "Windows 11", "Windows 10", or "Unknown" for anything else. */
+export function osFamily(osName: string | null | undefined): OsFamily {
+  const name = (osName ?? '').toLowerCase();
+  if (name.includes('windows 11')) return 'Windows 11';
+  if (name.includes('windows 10')) return 'Windows 10';
+  return 'Unknown';
+}
+
+/** The OS fields of a device row or of the System section. */
+type OsFields = { osName?: string | null; osVersion?: string | null; osBuild?: string | null; win11Ready?: boolean | null };
+
+/** Windows release by build number, e.g. 22631 → 23H2. */
+const WINDOWS_RELEASES: Record<string, string> = {
+  '19041': '2004', '19042': '20H2', '19043': '21H1', '19044': '21H2', '19045': '22H2',
+  '22000': '21H2', '22621': '22H2', '22631': '23H2', '26100': '24H2', '26200': '25H2'
+};
+
+/** The build number from OsBuild ("22631.4317") or OsVersion ("10.0.22631"), or ''. */
+export function osBuildNumber(os: OsFields): string {
+  const fromBuild = (os.osBuild ?? '').trim().split('.')[0];
+  if (/^\d+$/.test(fromBuild)) return fromBuild;
+  const fromVersion = (os.osVersion ?? '').trim().split('.')[2] ?? '';
+  return /^\d+$/.test(fromVersion) ? fromVersion : '';
+}
+
+/**
+ * Short OS text for the devices list: "Windows 11 23H2" (or "Windows 10 build 19041" for an
+ * unknown release); other systems show their name without "Microsoft"; '' when unknown.
+ */
+export function osLabel(os: OsFields): string {
+  const family = osFamily(os.osName);
+  if (family === 'Unknown') return (os.osName ?? '').replace(/^Microsoft\s+/i, '').trim();
+
+  const build = osBuildNumber(os);
+  const release = WINDOWS_RELEASES[build];
+  return release ? `${family} ${release}` : build ? `${family} build ${build}` : family;
+}
+
+/** A Windows 10 machine whose last scan says it meets the Windows 11 requirements. */
+export function canUpgradeToWindows11(os: OsFields): boolean {
+  return osFamily(os.osName) === 'Windows 10' && os.win11Ready === true;
+}
+
+/** The "System" section of a Laptop/Desktop. Only osName can be typed; the rest comes from the scan file. */
+export interface DeviceOsInfo {
+  osName: string;
+  osVersion: string;
+  osBuild: string;
+  tpmVersion: string;
+  secureBoot: boolean | null;
+  win11Ready: boolean | null;
+  /** ISO 8601, from the scan's scanDate. */
+  lastScanAt: string;
+}
+
+export function emptyOsInfo(): DeviceOsInfo {
+  return { osName: '', osVersion: '', osBuild: '', tpmVersion: '', secureBoot: null, win11Ready: null, lastScanAt: '' };
+}
+
+export function osInfoOf(device: Partial<DeviceRow>): DeviceOsInfo {
+  return {
+    osName: device.osName ?? '',
+    osVersion: device.osVersion ?? '',
+    osBuild: device.osBuild ?? '',
+    tpmVersion: device.tpmVersion ?? '',
+    secureBoot: device.secureBoot ?? null,
+    win11Ready: device.win11Ready ?? null,
+    lastScanAt: device.lastScanAt ?? ''
+  };
+}
+
+/** Scan text, with "Unknown" (a check that needed admin rights) read as empty. */
+function scanText(value: unknown): string {
+  const text = value === null || value === undefined ? '' : String(value).trim();
+  return text.toLowerCase() === 'unknown' ? '' : text;
+}
+
+/** true / false (also "True" / "False"); anything else, such as "Unknown", is null. */
+function scanFlag(value: unknown): boolean | null {
+  if (typeof value === 'boolean') return value;
+  const text = scanText(value).toLowerCase();
+  return text === 'true' ? true : text === 'false' ? false : null;
+}
+
+/**
+ * The OS fields of an AssetHubScan.ps1 file. Files from the old script have only osName and
+ * osVersion; the rest is then empty. A missing or invalid scanDate leaves the scan date empty.
+ */
+export function readScanOsInfo(data: Record<string, unknown>): DeviceOsInfo {
+  const scanDate = scanText(data['scanDate']);
+  const parsed = scanDate ? new Date(scanDate) : null;
+
+  return {
+    osName: scanText(data['osName']),
+    osVersion: scanText(data['osVersion']),
+    osBuild: scanText(data['osBuild']),
+    tpmVersion: scanText(data['tpmVersion']),
+    secureBoot: scanFlag(data['secureBoot']),
+    win11Ready: scanFlag(data['win11Ready']),
+    lastScanAt: parsed && !isNaN(parsed.getTime()) ? parsed.toISOString() : ''
+  };
+}
+
+/** Yes / No / Unknown for the read-only System fields. */
+export function flagText(value: boolean | null | undefined): string {
+  return value === true ? 'Yes' : value === false ? 'No' : 'Unknown';
+}
+
+export interface BulkDeleteResult {
+  code: string;
+  name: string | null;
+  outcome: 'deleted' | 'skipped';
+  /** Why it was skipped, e.g. "DEV-0012 is assigned to Ahmed. Return it from Ahmed first." */
+  reason: string | null;
+}
+
+export interface BulkDeleteResponse {
+  deleted: number;
+  skipped: number;
+  results: BulkDeleteResult[];
 }
 
 /** Fields whose requirement depends on the device type. Mirrors the API rules. */
@@ -259,6 +389,19 @@ export interface DeviceRow {
   simPlanId?: number | null;
   simPlanName?: string | null;
 
+  branchId?: number | null;
+  branchName?: string | null;
+  branchCode?: string | null;
+
+  /** Laptop/Desktop only, from the scan file. */
+  osName?: string | null;
+  osVersion?: string | null;
+  osBuild?: string | null;
+  tpmVersion?: string | null;
+  secureBoot?: boolean | null;
+  win11Ready?: boolean | null;
+  lastScanAt?: string | null;
+
   status: DeviceStatus;
   notes: string;
   internalNotes?: string;
@@ -267,6 +410,11 @@ export interface DeviceRow {
   employeeId?: string | null;
   initials: string;
   imageUrl?: string;
+
+  /** Only in the SuperAdmin "Show deleted" list. */
+  isDeleted?: boolean;
+  deletedAt?: string | null;
+  deletedBy?: string | null;
 }
 
 export interface CreateDeviceRequest {
@@ -302,6 +450,12 @@ export interface CreateDeviceRequest {
   phoneNumber?: string;
   /** SIM Line only; null for no plan. */
   simPlanId?: number | null;
+
+  /** null for no branch. */
+  branchId?: number | null;
+
+  /** Laptop/Desktop only (the API clears it for other types). */
+  os?: DeviceOsInfo | null;
 
   status: string;
   notes: string;
@@ -354,6 +508,17 @@ export class DevicesService {
     formData.append('PhoneNumber', data.phoneNumber ?? '');
     formData.append('SimPlanId', data.simPlanId == null ? '' : String(data.simPlanId));
 
+    formData.append('BranchId', data.branchId == null ? '' : String(data.branchId));
+
+    const os = data.os;
+    formData.append('OsName', os?.osName ?? '');
+    formData.append('OsVersion', os?.osVersion ?? '');
+    formData.append('OsBuild', os?.osBuild ?? '');
+    formData.append('TpmVersion', os?.tpmVersion ?? '');
+    formData.append('SecureBoot', os?.secureBoot == null ? '' : String(os.secureBoot));
+    formData.append('Win11Ready', os?.win11Ready == null ? '' : String(os.win11Ready));
+    formData.append('LastScanAt', os?.lastScanAt ?? '');
+
     formData.append('Status', data.status ?? 'Available');
     formData.append('Notes', data.notes ?? '');
     formData.append('InternalNotes', data.internalNotes ?? '');
@@ -366,8 +531,10 @@ export class DevicesService {
     return formData;
   }
 
-  getDevices(): Observable<DeviceRow[]> {
-    return this.http.get<DeviceRow[]>(`${this.api}/Devices`);
+  /** includeDeleted (SuperAdmin only) also lists deleted devices. */
+  getDevices(includeDeleted = false): Observable<DeviceRow[]> {
+    const params = includeDeleted ? new HttpParams().set('includeDeleted', 'true') : undefined;
+    return this.http.get<DeviceRow[]>(`${this.api}/Devices`, { params });
   }
 
   getAvailableDevices(): Observable<DeviceRow[]> {
@@ -393,8 +560,19 @@ export class DevicesService {
     return this.http.put(`${this.api}/Devices/by-code/${code}`, this.toFormData(data));
   }
 
+  /** Soft delete: refused (409) while the device is assigned. */
   deleteDeviceByCode(code: string): Observable<unknown> {
     return this.http.delete(`${this.api}/Devices/by-code/${code}`);
+  }
+
+  /** Each device is deleted on its own; the response says what happened to every code. */
+  bulkDelete(codes: string[]): Observable<BulkDeleteResponse> {
+    return this.http.post<BulkDeleteResponse>(`${this.api}/Devices/bulk-delete`, { codes });
+  }
+
+  /** SuperAdmin only. */
+  restoreDevice(code: string): Observable<unknown> {
+    return this.http.put(`${this.api}/Devices/by-code/${code}/restore`, null);
   }
 
   updateDeviceStatus(id: number, status: string): Observable<unknown> {

@@ -12,9 +12,20 @@
 
       <input
         type="text"
-        placeholder="Search employees, email, employee ID..."
+        placeholder="Search employees, email, employee ID, branch..."
         [(ngModel)]="searchText"
       />
+    </div>
+
+    <div class="branch-filter">
+      <label for="branchFilter">Branch:</label>
+      <select id="branchFilter" name="branchFilter" [(ngModel)]="selectedBranch">
+        <option [value]="allBranches">All branches</option>
+        @for (branch of branches; track branch.id) {
+          <option [value]="'' + branch.id">{{ branch.name }} ({{ branch.code }})</option>
+        }
+        <option [value]="noBranch">No branch</option>
+      </select>
     </div>
 
     <div class="toolbar-actions">
@@ -46,6 +57,7 @@
   <div>Employee</div>
   <div>Employee ID</div>
   <div>User Domain</div> <!-- ✅ جديد -->
+  <div>Branch</div>
   <div>Department</div>
   <div>Job Title</div>
   <div>Devices</div>
@@ -72,6 +84,7 @@
       {{ user.userDomain || '-' }}
     </div>
 
+    <div class="branch-cell" [title]="user.branchName || ''">{{ user.branchCode || '—' }}</div>
     <div>{{ user.department }}</div>
     <div>{{ user.title }}</div>
 

@@ -1,4 +1,4 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpParams } from '@angular/common/http';
 import { Injectable } from '@angular/core';
 import { environment } from '../../environments/environment';
 import { Observable } from 'rxjs';
@@ -39,7 +39,9 @@ export class DashboardService {
 
   constructor(private readonly http: HttpClient) {}
 
-  getDashboard(): Observable<DashboardResponse> {
-    return this.http.get<DashboardResponse>(`${this.api}/Dashboard`);
+  /** branchId: null for all branches, NO_BRANCH (0) for records without one. */
+  getDashboard(branchId: number | null = null): Observable<DashboardResponse> {
+    const params = branchId === null ? undefined : new HttpParams().set('branchId', branchId);
+    return this.http.get<DashboardResponse>(`${this.api}/Dashboard`, { params });
   }
 }

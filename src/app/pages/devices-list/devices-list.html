@@ -12,7 +12,7 @@
 
       <input
         type="text"
-        placeholder="Search name, serial, IMEI, phone, employee ID..."
+        placeholder="Search name, serial, IMEI, phone, employee ID, branch, OS..."
         [(ngModel)]="searchText"
         (ngModelChange)="page = 1"
       />
@@ -48,10 +48,59 @@
       }
     </div>
 
+    <div class="filters">
+      <span class="filter-label">OS:</span>
+
+      @for (os of osFilters; track os) {
+        <button
+          type="button"
+          class="chip"
+          [class.active]="selectedOs === os"
+          (click)="setOs(os)"
+        >
+          {{ os }}
+        </button>
+      }
+    </div>
+
+    <div class="filters">
+      <label class="filter-label" for="branchFilter">Branch:</label>
+      <select
+        id="branchFilter"
+        class="filter-select"
+        [(ngModel)]="selectedBranch"
+        (ngModelChange)="page = 1"
+      >
+        <option [value]="allBranches">All branches</option>
+        @for (branch of branches; track branch.id) {
+          <option [value]="'' + branch.id">{{ branch.name }} ({{ branch.code }})</option>
+        }
+        <option [value]="noBranch">No branch</option>
+      </select>
+    </div>
+
     <div class="toolbar-actions">
+      @if (auth.isSuperAdmin()) {
+        <label class="toggle">
+          <input type="checkbox" [checked]="showDeleted" (change)="toggleShowDeleted()" />
+          <span>Show deleted</span>
+        </label>
+      }
+
       <button type="button" class="filter-btn" (click)="clearFilters()">
         Clear
       </button>
+
+      @if (auth.canDelete()) {
+        <button
+          type="button"
+          class="danger-btn"
+          [disabled]="selectedDevices.length === 0"
+          (click)="openDeleteSelected()"
+        >
+          Delete selected ({{ selectedDevices.length }})
+        </button>
+      }
 
       @if (auth.canEdit()) {
         <a routerLink="/devices/add" class="primary-btn">+ Add Device</a>
@@ -73,12 +122,25 @@
   @if (!loading) {
     <div class="table-card">
       <div class="table-head grid-row">
-        <div class="col-check"><input type="checkbox" /></div>
+        <div class="col-check">
+          @if (auth.canDelete()) {
+            <input
+              type="checkbox"
+              title="Select all"
+              aria-label="Select all"
+              [checked]="allSelected"
+              [indeterminate]="someSelected"
+              (change)="toggleSelectAll()"
+            />
+          }
+        </div>
         <div class="col-image">Image</div>
         <div class="col-name">Device / Name</div>
         <div class="col-serial">IMEI / Serial</div>
         <div class="col-type">Type</div>
         <div class="col-model">Model</div>
+        <div class="col-os">OS</div>
+        <div class="col-branch">Branch</div>
         <div class="col-status">Status</div>
         <div class="col-user">Assigned Employee</div>
         <div class="col-employee-id">Employee ID</div>
@@ -86,8 +148,17 @@
       </div>
 
       @for (device of pagedDevices; track device.code) {
-        <div class="table-row grid-row">
-          <div class="col-check"><input type="checkbox" /></div>
+        <div class="table-row grid-row" [class.deleted]="device.isDeleted" [class.selected]="isSelected(device)">
+          <div class="col-check">
+            @if (canSelect(device)) {
+              <input
+                type="checkbox"
+                [attr.aria-label]="'Select ' + device.code"
+                [checked]="isSelected(device)"
+                (change)="toggleSelected(device)"
+              />
+            }
+          </div>
 
           <div class="col-image">
             @if (device.imageUrl) {
@@ -139,10 +210,24 @@
             }
           </div>
 
+          <div class="col-os" [title]="osTooltip(device)">
+            <div>{{ osText(device) || '—' }}</div>
+            @if (canUpgrade(device)) {
+              <span class="win11-badge">Win11 ready</span>
+            }
+          </div>
+
+          <div class="col-branch" [title]="device.branchName || ''">{{ device.branchCode || '—' }}</div>
+
           <div class="col-status">
-            <span class="status-badge" [ngClass]="getStatusClass(device.status)">
-              {{ device.status }}
-            </span>
+            @if (device.isDeleted) {
+              <span class="status-badge deleted-badge">Deleted</span>
+              <div class="secondary deleted-info">{{ device.deletedAt | appDate }} · {{ device.deletedBy }}</div>
+            } @else {
+              <span class="status-badge" [ngClass]="getStatusClass(device.status)">
+                {{ device.status }}
+              </span>
+            }
           </div>
 
           <div class="col-user">
@@ -156,7 +241,18 @@
           <div class="col-employee-id">{{ device.employeeId || '—' }}</div>
 
           <div class="col-actions">
-            @if (auth.canEdit()) {
+            @if (device.isDeleted) {
+              @if (auth.isSuperAdmin()) {
+                <button
+                  type="button"
+                  class="restore-btn"
+                  [disabled]="restoringCode !== null"
+                  (click)="restore(device)"
+                >
+                  {{ restoringCode === device.code ? 'Restoring...' : 'Restore' }}
+                </button>
+              }
+            } @else if (auth.canEdit()) {
               <a [routerLink]="['/devices/edit', device.code]" class="edit-link">
                 Edit
               </a>
@@ -201,5 +297,15 @@
         </button>
       </div>
     </div>
+  }
+
+  @if (deleteDialogDevices) {
+    <app-delete-devices-dialog
+      [devices]="deleteDialogDevices"
+      [busy]="deleting"
+      [result]="deleteResult"
+      (confirmed)="confirmDelete()"
+      (closed)="closeDeleteDialog()"
+    />
   }
 </section>

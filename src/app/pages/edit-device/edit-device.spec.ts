@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { EditDevice } from './edit-device';
 import { NotificationService } from '../../core/notification.service';
 import { environment } from '../../../environments/environment';
+import { flushBranches } from '../../testing/http-helpers';
 
 const DEVICE_URL = `${environment.apiUrl}/Devices/by-code/DEV-0003`;
 const CHECK_URL = `${environment.apiUrl}/Devices/check-serial`;
@@ -48,7 +49,10 @@ describe('EditDevice serial numbers', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   function blurWith(value: string) {
     serialInput().value = value;
@@ -128,6 +132,7 @@ describe('EditDevice required hardware and delete permission', () => {
   }
 
   afterEach(() => {
+    flushBranches(http);
     http.verify();
     localStorage.removeItem('currentUser');
   });
@@ -195,7 +200,10 @@ describe('EditDevice required type, serial and screen size', () => {
     await fixture.whenStable();
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('requires a serial when editing an old Printer that has none', async () => {
     await setup({ type: 'Printer', serialNumber: null });
@@ -272,7 +280,10 @@ describe('EditDevice opens the form matching the device type (Phase 4)', () => {
     await fixture.whenStable();
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   describe('SIM Line', () => {
     beforeEach(async () => {
@@ -415,7 +426,10 @@ describe('EditDevice SIM Line plan and serial (Phase 5)', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('keeps the SIM\'s own inactive plan selectable, but no other inactive plan', () => {
     expect(planOptions()).toEqual(['No plan', 'Red 500 — Voice & Data', 'Old Red — Voice (inactive)']);
@@ -479,7 +493,10 @@ describe('EditDevice Tablet, USB Flash and USB Modem forms (Phase 5)', () => {
     http.expectOne(DEVICE_URL).flush({ id: 9, code: 'DEV-0003', status: 'Available', assignedUser: '—', ...device });
   }
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('opens the Tablet form and keeps its serial, IMEI and screen size', async () => {
     await setup({ name: 'Sales tab', type: 'Tablet', brand: 'Samsung', model: 'Tab S9', serialNumber: 'R52W', imeiSerial: '', screenSizeInches: 11 });

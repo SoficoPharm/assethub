@@ -6,6 +6,7 @@ import { Router } from '@angular/router';
 import { finalize } from 'rxjs';
 import { EmployeesService, emailFormatError } from '../../services/employees.service';
 import { DepartmentsService } from '../../services/departments.service';
+import { Branch, BranchesService, branchLabel, selectableBranches } from '../../services/branches.service';
 
 @Component({
   selector: 'app-add-employee',
@@ -35,6 +36,11 @@ export class AddEmployee implements OnInit {
 
   departments: string[] = [];
 
+  branchId: number | null = null;
+  /** Active branches only. */
+  branches: Branch[] = [];
+  private readonly branchesService = inject(BranchesService);
+
   showAddDepartment = false;
   newDepartment = '';
   addingDepartment = false;
@@ -49,6 +55,21 @@ export class AddEmployee implements OnInit {
 
   ngOnInit(): void {
     this.loadDepartments();
+    this.loadBranches();
+  }
+
+  private loadBranches(): void {
+    this.branchesService.getBranches().subscribe({
+      next: branches => {
+        this.branches = selectableBranches(branches ?? [], null);
+        this.cdr.detectChanges();
+      },
+      error: err => this.notify.apiError(err, 'Failed to load branches.')
+    });
+  }
+
+  branchLabel(branch: Branch): string {
+    return branchLabel(branch);
   }
 
   loadDepartments(): void {
@@ -91,6 +112,7 @@ export class AddEmployee implements OnInit {
       department: this.department || '',
       jobTitle: this.jobTitle || '',
       userDomain: this.userDomain.trim(),
+      branchId: this.branchId,
       images: this.imageFile ? 1 : 0,
       imageUrl: '',
       imageFile: this.imageFile

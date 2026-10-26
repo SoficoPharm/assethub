@@ -1047,9 +1047,31 @@
     </div>
   }
 
+  @if (device.kind === 'device' && requiresHardware(device)) {
+    <app-device-system-info [os]="device.os" [idSuffix]="'' + i" [disabled]="loading" />
+  }
+
   @if (device.kind) {
     <div class="section-block">
       <div class="section-title">Status &amp; Notes</div>
+
+      <div class="grid one-col narrow-col">
+        <div class="form-group">
+          <label [attr.for]="'branchId' + i">Branch</label>
+          <select
+            [id]="'branchId' + i"
+            [name]="'branchId' + i"
+            [(ngModel)]="device.branchId"
+            [disabled]="loading"
+          >
+            <option [ngValue]="null">No branch</option>
+            @for (branch of branches; track branch.id) {
+              <option [ngValue]="branch.id">{{ branchLabel(branch) }}</option>
+            }
+          </select>
+          <div class="hint-text">Optional. Assigning a device without a branch gives it the employee's branch.</div>
+        </div>
+      </div>
 
       <div class="grid one-col narrow-col">
         <div class="form-group">

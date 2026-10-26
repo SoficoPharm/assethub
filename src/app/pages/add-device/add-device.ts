@@ -34,9 +34,14 @@ import {
   serialInUseMessage,
   simLineDefaultName,
   usbFlashDefaultName,
-  usbModemDefaultName
+  usbModemDefaultName,
+  DeviceOsInfo,
+  emptyOsInfo,
+  readScanOsInfo
 } from '../../services/devices.service';
 import { SIM_PLAN_TYPES, SimPlan, SimPlanType, SimPlansService, simPlanLabel } from '../../services/sim-plans.service';
+import { Branch, BranchesService, branchLabel, selectableBranches } from '../../services/branches.service';
+import { DeviceSystemInfo } from '../../shared/device-system-info/device-system-info';
 
 type Accessory = 'printer' | 'scanner' | 'headphone';
 
@@ -75,6 +80,9 @@ interface DeviceForm {
   simCarrier: string;
   phoneNumber: string;
   simPlanId: number | null;
+  branchId: number | null;
+  /** Laptop/Desktop "System" section, filled by the system-info import. */
+  os: DeviceOsInfo;
   initialStatus: DeviceStatus;
   notes: string;
   internalNotes: string;
@@ -96,7 +104,7 @@ interface DeviceForm {
 @Component({
   selector: 'app-add-device',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, DeviceSystemInfo],
   templateUrl: './add-device.html',
   styleUrls: ['./add-device.scss']
 })
@@ -148,11 +156,27 @@ export class AddDevice {
   newRam = '';
   newStorage = '';
 
+  /** Active branches, for the Branch dropdown of every device. */
+  branches: Branch[] = [];
+  private readonly branchesService = inject(BranchesService);
+
   constructor(
     private readonly router: Router,
     private readonly devicesService: DevicesService,
     private readonly cdr: ChangeDetectorRef
-  ) {}
+  ) {
+    this.branchesService.getBranches().subscribe({
+      next: branches => {
+        this.branches = selectableBranches(branches ?? [], null);
+        this.cdr.detectChanges();
+      },
+      error: err => this.notify.apiError(err, 'Could not load branches.')
+    });
+  }
+
+  branchLabel(branch: Branch): string {
+    return branchLabel(branch);
+  }
 
   createEmptyDevice(): DeviceForm {
     return {
@@ -179,6 +203,8 @@ export class AddDevice {
       simCarrier: '',
       phoneNumber: '',
       simPlanId: null,
+      branchId: null,
+      os: emptyOsInfo(),
       initialStatus: 'Available',
       notes: '',
       internalNotes: '',
@@ -438,6 +464,9 @@ export class AddDevice {
         if (!device.deviceType) {
           device.deviceType = 'Laptop';
         }
+
+        // OS, TPM, Secure Boot, Windows 11 readiness and scan date (System section).
+        device.os = readScanOsInfo(data);
 
         const ipv4Text = Array.isArray(data.ipv4) ? data.ipv4.join(', ') : data.ipv4;
 
@@ -701,6 +730,7 @@ export class AddDevice {
   private toRequest(device: DeviceForm): CreateDeviceRequest {
     const common = {
       status: device.initialStatus || 'Available',
+      branchId: device.branchId,
       notes: device.notes || '',
       internalNotes: device.internalNotes || ''
     };
@@ -783,9 +813,9 @@ export class AddDevice {
       printerSerial: accessorySerial(device.printer, device.printerSerial),
       scannerSerial: accessorySerial(device.scanner, device.scannerSerial),
       headphoneSerial: accessorySerial(device.headphone, device.headphoneSerial),
-      status: device.initialStatus || 'Available',
-      notes: device.notes || '',
-      internalNotes: device.internalNotes || '',
+      // Only Laptops and Desktops keep OS details (the API clears them for other types).
+      os: requiresHardware(device.deviceType) ? { ...device.os, osName: device.os.osName.trim() } : null,
+      ...common,
       imageUrl: device.imageUrl || '',
       imageFile: device.imageFile
     };

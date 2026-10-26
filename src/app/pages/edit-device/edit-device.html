@@ -22,6 +22,12 @@
         <h2>{{ deviceName || 'Device' }} ({{ deviceCode }})</h2>
       </div>
 
+      @if (formKind === 'device' && requiresHardware) {
+        <button type="button" class="scan-device-btn" [disabled]="saving" (click)="systemInfoFile.click()">
+          Upload System Info
+        </button>
+        <input #systemInfoFile type="file" accept=".json,application/json" hidden (change)="onSystemInfoFile($event)" />
+      }
     </div>
 
     <div class="form-card">
@@ -628,8 +634,24 @@
       </div>
       }
 
+      @if (formKind === 'device' && requiresHardware) {
+        <app-device-system-info [os]="os" [disabled]="saving" />
+      }
+
       <div class="section-block">
         <div class="section-title">Status &amp; Notes</div>
+
+        <div class="grid one-col narrow-col">
+          <div class="form-group">
+            <label for="branchId">Branch</label>
+            <select id="branchId" name="branchId" [(ngModel)]="branchId" [disabled]="saving">
+              <option [ngValue]="null">No branch</option>
+              @for (branch of branchOptions; track branch.id) {
+                <option [ngValue]="branch.id">{{ branchLabel(branch) }}</option>
+              }
+            </select>
+          </div>
+        </div>
 
         <div class="grid one-col narrow-col">
           <div class="form-group">
@@ -688,4 +710,13 @@
     </div>
   </div>
 
+  @if (deleteDialogDevices) {
+    <app-delete-devices-dialog
+      [devices]="deleteDialogDevices"
+      [busy]="deleting"
+      [result]="deleteResult"
+      (confirmed)="confirmDelete()"
+      (closed)="closeDeleteDialog()"
+    />
+  }
 </section>

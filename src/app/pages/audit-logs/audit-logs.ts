@@ -31,7 +31,7 @@ export class AuditLogs implements OnInit, OnDestroy {
   searchText = '';
   selectedAction = 'All';
 
-  actions = ['All', 'Assign', 'Update', 'Sync', 'Return', 'Create', 'Delete', 'Alert'];
+  actions = ['All', 'Assign', 'Update', 'Sync', 'Return', 'Create', 'Delete', 'Restore', 'Alert'];
 
   logs: AuditRow[] = [];
 

@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { AddEmployee } from './add-employee';
 import { NotificationService } from '../../core/notification.service';
 import { environment } from '../../../environments/environment';
+import { flushBranches } from '../../testing/http-helpers';
 
 const USERS_URL = `${environment.apiUrl}/Users`;
 
@@ -35,7 +36,10 @@ describe('AddEmployee', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('should create', () => {
     expect(component).toBeTruthy();

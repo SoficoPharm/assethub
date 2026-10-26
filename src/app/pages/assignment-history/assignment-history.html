@@ -85,7 +85,7 @@
 
           <div class="device-cell">
             <div class="primary">{{ row.device }}</div>
-            <div class="secondary">{{ row.model }}</div>
+            <div class="secondary">{{ row.model }}@if (row.deviceDeleted) { · deleted device }</div>
           </div>
 
           <div>{{ row.assignedDate | appDate }}</div>

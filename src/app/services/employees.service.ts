@@ -17,6 +17,9 @@ export interface EmployeeRow {
   imageUrl?: string;
   userDomain?: string;
   isActive: boolean;
+  branchId?: number | null;
+  branchName?: string | null;
+  branchCode?: string | null;
 }
 
 export interface EmployeeRequest {
@@ -30,6 +33,8 @@ export interface EmployeeRequest {
   imageUrl?: string;
   imageFile?: File | null;
   userDomain?: string;
+  /** Optional; null for no branch. */
+  branchId?: number | null;
 }
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
@@ -57,6 +62,7 @@ export class EmployeesService {
     formData.append('Images', String(data.images ?? 0));
     formData.append('ImageUrl', data.imageUrl ?? '');
     formData.append('UserDomain', data.userDomain ?? '');
+    formData.append('BranchId', data.branchId == null ? '' : String(data.branchId));
 
     if (data.imageFile) {
       formData.append('ImageFile', data.imageFile, data.imageFile.name);

@@ -1,0 +1,60 @@
+<div class="system-section">
+  <div class="section-title">
+    System
+    @if (canUpgrade) {
+      <span class="badge ready">Win11 ready</span>
+    } @else if (notReady) {
+      <span class="badge not-ready">Not ready for Windows 11</span>
+    }
+  </div>
+
+  <div class="grid">
+    <div class="form-group wide">
+      <label [attr.for]="'osName' + idSuffix">OS Name</label>
+      <input
+        type="text"
+        [id]="'osName' + idSuffix"
+        [name]="'osName' + idSuffix"
+        maxlength="200"
+        [(ngModel)]="os.osName"
+        [disabled]="disabled"
+        placeholder="e.g. Microsoft Windows 11 Pro"
+      />
+      @if (release) {
+        <div class="hint-text">{{ release }}</div>
+      }
+    </div>
+
+    <div class="read-only-field">
+      <div class="label">OS Version</div>
+      <div class="value">{{ os.osVersion || '—' }}</div>
+    </div>
+
+    <div class="read-only-field">
+      <div class="label">OS Build</div>
+      <div class="value">{{ os.osBuild || '—' }}</div>
+    </div>
+
+    <div class="read-only-field">
+      <div class="label">TPM</div>
+      <div class="value">{{ os.tpmVersion || 'Unknown' }}</div>
+    </div>
+
+    <div class="read-only-field">
+      <div class="label">Secure Boot</div>
+      <div class="value">{{ flag(os.secureBoot) }}</div>
+    </div>
+
+    <div class="read-only-field">
+      <div class="label">Windows 11 Ready</div>
+      <div class="value">{{ flag(os.win11Ready) }}</div>
+    </div>
+
+    <div class="read-only-field">
+      <div class="label">Last Scan</div>
+      <div class="value">{{ os.lastScanAt | appDate: 'datetime' : 'Never' }}</div>
+    </div>
+  </div>
+
+  <div class="hint-text">Filled by "Upload System Info" (AssetHubScan.ps1). Only the OS name can be typed.</div>
+</div>

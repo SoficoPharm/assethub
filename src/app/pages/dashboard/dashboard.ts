@@ -1,7 +1,9 @@
-import { Component, ChangeDetectorRef, OnInit } from '@angular/core';
+import { Component, ChangeDetectorRef, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { AppDatePipe } from '../../core/app-date';
+import { ALL_BRANCHES, Branch, BranchesService, NO_BRANCH_FILTER, branchFilterId } from '../../services/branches.service';
 import {
   ActivityItem,
   ChartItem,
@@ -13,11 +15,19 @@ import {
 @Component({
   selector: 'app-dashboard',
   standalone: true,
-  imports: [CommonModule, AppDatePipe],
+  imports: [CommonModule, FormsModule, AppDatePipe],
   templateUrl: './dashboard.html',
   styleUrls: ['./dashboard.scss']
 })
 export class Dashboard implements OnInit {
+  private readonly branchesService = inject(BranchesService);
+
+  readonly allBranches = ALL_BRANCHES;
+  readonly noBranch = NO_BRANCH_FILTER;
+  /** Counts are for this branch (the activity list is not filtered). */
+  selectedBranch = ALL_BRANCHES;
+  branches: Branch[] = [];
+
   statCards: StatCard[] = [];
   deviceTypes: ChartItem[] = [];
   platforms: ChartItem[] = [];
@@ -33,13 +43,20 @@ export class Dashboard implements OnInit {
 
   ngOnInit(): void {
     this.loadDashboard();
+    this.branchesService.getBranches().subscribe({
+      next: branches => {
+        this.branches = branches ?? [];
+        this.cdr.detectChanges();
+      },
+      error: err => console.error('Branches error:', err)
+    });
   }
 
   loadDashboard(): void {
     this.loading = true;
     this.errorMessage = '';
 
-    this.dashboardService.getDashboard()
+    this.dashboardService.getDashboard(branchFilterId(this.selectedBranch))
       .pipe(
         finalize(() => {
           this.loading = false;

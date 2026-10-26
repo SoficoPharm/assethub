@@ -30,6 +30,7 @@ const MENU: MenuItem[] = [
     label: 'Settings',
     icon: 'settings',
     children: [
+      { label: 'Branches', icon: 'departments', route: '/branches' },
       { label: 'Departments', icon: 'departments', route: '/departments' },
       { label: 'Device Types', icon: 'device-types', route: '/device-types' },
       { label: 'SIM Plans', icon: 'sim-plans', route: '/sim-plans' },

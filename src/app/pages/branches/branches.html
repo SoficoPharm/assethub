@@ -1,0 +1,151 @@
+<section class="branches-page">
+  <div class="page-header">
+    <div class="breadcrumb">Settings <span>›</span> Branches</div>
+    <h1>Branches</h1>
+  </div>
+
+  <div class="page-grid" [class.read-only]="!auth.canEdit()">
+    <div class="card">
+      <h3>All Branches</h3>
+
+      <div class="branch-list">
+        @if (isLoading) {
+          <div class="empty-state">Loading branches...</div>
+        }
+
+        @if (!isLoading && branches.length === 0) {
+          <div class="empty-state">No branches yet.</div>
+        }
+
+        @for (branch of branches; track branch.id) {
+          <div class="branch-row" [class.inactive]="!branch.isActive">
+            <div class="branch-info">
+              <div class="branch-name">
+                {{ branch.name }}
+                <span class="status-badge" [class.active]="branch.isActive">{{ branch.isActive ? 'Active' : 'Inactive' }}</span>
+              </div>
+              <div class="branch-meta-line">
+                <span class="code">{{ branch.code }}</span>
+              </div>
+              @if (branch.address) {
+                <div class="branch-address">{{ branch.address }}</div>
+              }
+            </div>
+
+            <div class="branch-count">
+              <div class="count-label">Devices</div>
+              <div class="count-value">{{ branch.devicesCount }}</div>
+            </div>
+
+            <div class="branch-count">
+              <div class="count-label">Employees</div>
+              <div class="count-value">{{ branch.employeesCount }}</div>
+            </div>
+
+            @if (auth.canEdit()) {
+              <div class="branch-actions">
+                <button
+                  type="button"
+                  class="icon-btn"
+                  title="Edit"
+                  aria-label="Edit"
+                  [disabled]="isSaving || busyId !== null"
+                  (click)="editBranch(branch)"
+                >
+                  ✎
+                </button>
+
+                <button
+                  type="button"
+                  class="text-btn"
+                  [disabled]="isSaving || busyId !== null"
+                  (click)="toggleActive(branch)"
+                >
+                  {{ branch.isActive ? 'Deactivate' : 'Activate' }}
+                </button>
+
+                @if (auth.canDelete()) {
+                  <button
+                    type="button"
+                    class="icon-btn delete"
+                    title="Delete"
+                    aria-label="Delete"
+                    [disabled]="isSaving || busyId !== null"
+                    (click)="deleteBranch(branch)"
+                  >
+                    @if (busyId === branch.id) {
+                      ...
+                    } @else {
+                      🗑
+                    }
+                  </button>
+                }
+              </div>
+            }
+          </div>
+        }
+      </div>
+    </div>
+
+    @if (auth.canEdit()) {
+      <div class="card">
+        <h3>{{ editId !== null ? 'Edit Branch' : 'Add Branch' }}</h3>
+
+        <div class="form-group">
+          <label>Branch Name <span>*</span></label>
+          <input
+            type="text"
+            name="name"
+            [(ngModel)]="name"
+            [maxlength]="nameMax"
+            [disabled]="isSaving"
+            placeholder="e.g. Giza"
+          />
+        </div>
+
+        <div class="form-group">
+          <label>Code <span>*</span></label>
+          <input
+            type="text"
+            name="code"
+            [(ngModel)]="code"
+            (ngModelChange)="onCodeInput()"
+            [maxlength]="codeMax"
+            [disabled]="isSaving"
+            placeholder="e.g. GIZA"
+          />
+          @if (codeError) {
+            <div class="field-error" role="alert">{{ codeError }}</div>
+          } @else {
+            <div class="code-hint">Up to {{ codeMax }} letters and digits. Device names start with it, e.g. GIZA-LAP-01.</div>
+          }
+        </div>
+
+        <div class="form-group">
+          <label>Address</label>
+          <textarea
+            name="address"
+            [(ngModel)]="address"
+            [maxlength]="addressMax"
+            [disabled]="isSaving"
+            placeholder="Optional"
+          ></textarea>
+        </div>
+
+        <button class="primary-btn" type="button" [disabled]="isSaving || !!codeError" (click)="saveBranch()">
+          @if (isSaving) {
+            Saving...
+          } @else {
+            {{ editId !== null ? 'Save Changes' : 'Create Branch' }}
+          }
+        </button>
+
+        @if (editId !== null) {
+          <button class="secondary-btn" type="button" [disabled]="isSaving" (click)="cancelEdit()">
+            Cancel Edit
+          </button>
+        }
+      </div>
+    }
+  </div>
+</section>

@@ -4,6 +4,17 @@
   </div>
 
   <div class="reports-toolbar">
+    <div class="branch-filter">
+      <label for="branchFilter">Branch:</label>
+      <select id="branchFilter" name="branchFilter" [(ngModel)]="selectedBranch" (ngModelChange)="loadReports()">
+        <option [value]="allBranches">All branches</option>
+        @for (branch of branches; track branch.id) {
+          <option [value]="'' + branch.id">{{ branch.name }} ({{ branch.code }})</option>
+        }
+        <option [value]="noBranch">No branch</option>
+      </select>
+    </div>
+
     <button class="secondary-btn" type="button">
       {{ selectedRange }}
     </button>
@@ -95,6 +106,49 @@
           </div>
         </div>
       </div>
+    </div>
+
+    <div class="card windows-card">
+      <h3>Windows 10 / Windows 11</h3>
+      <p class="card-note">All machines with a known Windows version, whenever they were added. "Ready" comes from the last AssetHubScan.</p>
+
+      @if (windowsRows.length === 0) {
+        <div class="empty-state">No Windows 10 or 11 machines found. Upload the scan file on each Laptop/Desktop.</div>
+      } @else {
+        <table class="windows-table">
+          <thead>
+            <tr>
+              <th>Branch</th>
+              <th>Windows 10</th>
+              <th>Ready for 11</th>
+              <th>Not ready / unknown</th>
+              <th>Windows 11</th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (row of windowsRows; track row.branchId) {
+              <tr>
+                <td>{{ windowsBranchLabel(row) }}</td>
+                <td>{{ row.windows10 }}</td>
+                <td class="ready">{{ row.windows10Ready }}</td>
+                <td>{{ notReady(row) }}</td>
+                <td>{{ row.windows11 }}</td>
+              </tr>
+            }
+          </tbody>
+          @if (windowsTotals && windowsRows.length > 1) {
+            <tfoot>
+              <tr>
+                <td>{{ windowsTotals.branchName }}</td>
+                <td>{{ windowsTotals.windows10 }}</td>
+                <td class="ready">{{ windowsTotals.windows10Ready }}</td>
+                <td>{{ notReady(windowsTotals) }}</td>
+                <td>{{ windowsTotals.windows11 }}</td>
+              </tr>
+            </tfoot>
+          }
+        </table>
+      }
     </div>
   }
 </section>

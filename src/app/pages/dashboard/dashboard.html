@@ -1,6 +1,17 @@
 <section class="dashboard-page">
-  <div class="page-header">
+  <div class="page-header with-filter">
     <h1>Dashboard</h1>
+
+    <div class="branch-filter">
+      <label for="branchFilter">Branch:</label>
+      <select id="branchFilter" name="branchFilter" [(ngModel)]="selectedBranch" (ngModelChange)="loadDashboard()">
+        <option [value]="allBranches">All branches</option>
+        @for (branch of branches; track branch.id) {
+          <option [value]="'' + branch.id">{{ branch.name }} ({{ branch.code }})</option>
+        }
+        <option [value]="noBranch">No branch</option>
+      </select>
+    </div>
   </div>
 
   @if (loading) {

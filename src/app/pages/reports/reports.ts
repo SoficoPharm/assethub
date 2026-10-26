@@ -1,21 +1,35 @@
-import { ChangeDetectorRef, Component, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, OnInit, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import {
   AvailabilityStatus,
   ReportChartItem,
-  ReportsService
+  ReportsService,
+  WindowsBranchRow
 } from '../../services/reports.service';
+import { ALL_BRANCHES, Branch, BranchesService, NO_BRANCH_FILTER, branchFilterId } from '../../services/branches.service';
 
 @Component({
   selector: 'app-reports',
   standalone: true,
-  imports: [CommonModule],
+  imports: [CommonModule, FormsModule],
   templateUrl: './reports.html',
   styleUrls: ['./reports.scss']
 })
 export class Reports implements OnInit {
+  private readonly branchesService = inject(BranchesService);
+
   selectedRange = 'This Year';
+
+  readonly allBranches = ALL_BRANCHES;
+  readonly noBranch = NO_BRANCH_FILTER;
+  selectedBranch = ALL_BRANCHES;
+  branches: Branch[] = [];
+
+  /** Windows 10 / 11 machines per branch (any date). */
+  windowsRows: WindowsBranchRow[] = [];
+  windowsTotals: WindowsBranchRow | null = null;
 
   deviceTypes: ReportChartItem[] = [];
   departmentData: ReportChartItem[] = [];
@@ -38,13 +52,20 @@ export class Reports implements OnInit {
 
   ngOnInit(): void {
     this.loadReports();
+    this.branchesService.getBranches().subscribe({
+      next: branches => {
+        this.branches = branches ?? [];
+        this.cdr.detectChanges();
+      },
+      error: err => console.error('Branches error:', err)
+    });
   }
 
   loadReports(): void {
     this.loading = true;
     this.errorMessage = '';
 
-    this.reportsService.getReports(this.selectedRange)
+    this.reportsService.getReports(this.selectedRange, branchFilterId(this.selectedBranch))
       .pipe(
         finalize(() => {
           this.loading = false;
@@ -55,6 +76,8 @@ export class Reports implements OnInit {
         next: (res) => {
           this.deviceTypes = res.devicesPerType ?? [];
           this.departmentData = res.devicesPerDepartment ?? [];
+          this.windowsRows = res.windowsPerBranch ?? [];
+          this.windowsTotals = res.windowsTotals ?? null;
 
           this.availability = res.availabilityStatus ?? {
             totalDevices: 0,
@@ -117,6 +140,16 @@ export class Reports implements OnInit {
       #ef4444 ${a3}deg ${a4}deg,
       #e5e7eb ${a4}deg 360deg
     )`;
+  }
+
+  /** "Giza (GIZA)", or "No branch". */
+  windowsBranchLabel(row: WindowsBranchRow): string {
+    return row.branchCode ? `${row.branchName} (${row.branchCode})` : row.branchName;
+  }
+
+  /** Windows 10 machines that can't upgrade yet (or whose readiness is unknown). */
+  notReady(row: WindowsBranchRow): number {
+    return row.windows10 - row.windows10Ready;
   }
 
   exportPdf(): void {

@@ -35,8 +35,16 @@ import {
   serialInUseMessage,
   simLineDefaultName,
   usbFlashDefaultName,
-  usbModemDefaultName
+  usbModemDefaultName,
+  BulkDeleteResponse,
+  DeviceOsInfo,
+  emptyOsInfo,
+  osInfoOf,
+  readScanOsInfo
 } from '../../services/devices.service';
+import { Branch, BranchesService, branchLabel, selectableBranches } from '../../services/branches.service';
+import { DeleteDevicesDialog, DeviceToDelete } from '../../shared/delete-devices-dialog/delete-devices-dialog';
+import { DeviceSystemInfo } from '../../shared/device-system-info/device-system-info';
 
 const KIND_TITLES: Record<DeviceFormKind, string> = {
   sim: 'SIM Line', mobile: 'Mobile Phone', tablet: 'Tablet', usbFlash: 'USB Flash', usbModem: 'USB Modem', device: 'Device'
@@ -45,7 +53,7 @@ const KIND_TITLES: Record<DeviceFormKind, string> = {
 @Component({
   selector: 'app-edit-device',
   standalone: true,
-  imports: [CommonModule, FormsModule],
+  imports: [CommonModule, FormsModule, DeleteDevicesDialog, DeviceSystemInfo],
   templateUrl: './edit-device.html',
   styleUrls: ['./edit-device.scss']
 })
@@ -81,6 +89,20 @@ export class EditDevice implements OnInit {
   /** The plan the SIM had when loaded: it stays selectable even if it is now inactive. */
   currentPlanId: number | null = null;
   status: DeviceStatus = 'Available';
+
+  branchId: number | null = null;
+  /** The branch the device had when loaded: it stays selectable even if it is now inactive. */
+  currentBranchId: number | null = null;
+  branches: Branch[] = [];
+  private readonly branchesService = inject(BranchesService);
+
+  /** Laptop/Desktop "System" section, from the scan file. */
+  os: DeviceOsInfo = emptyOsInfo();
+
+  /** The open delete dialog (one device); null when closed. */
+  deleteDialogDevices: DeviceToDelete[] | null = null;
+  deleteResult: BulkDeleteResponse | null = null;
+  deleting = false;
 
   /** The form matching the device's type, decided when it loads. */
   formKind: DeviceFormKind = 'device';
@@ -219,9 +241,63 @@ export class EditDevice implements OnInit {
       : EDITABLE_DEVICE_STATUSES;
   }
 
-  /** Laptop and Desktop need RAM, Storage and CPU (not N/A). */
+  /** Laptop and Desktop need RAM, Storage and CPU (not N/A). They also have the System section. */
   get requiresHardware(): boolean {
     return requiresHardware(this.deviceType);
+  }
+
+  /** Active branches, plus the device's own branch even if it is now inactive. */
+  get branchOptions(): Branch[] {
+    return selectableBranches(this.branches, this.currentBranchId);
+  }
+
+  branchLabel(branch: Branch): string {
+    return branchLabel(branch) + (branch.isActive ? '' : ' (inactive)');
+  }
+
+  private loadBranches(): void {
+    this.branchesService.getBranches().subscribe({
+      next: branches => {
+        this.branches = branches ?? [];
+        this.cdr.detectChanges();
+      },
+      error: err => this.notify.apiError(err, 'Could not load branches.')
+    });
+  }
+
+  /**
+   * "Upload System Info" on a Laptop/Desktop: refreshes the System section from a new scan.
+   * The other fields are left as they are. A file from another machine (different service
+   * tag) is refused.
+   */
+  onSystemInfoFile(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+
+    reader.onload = () => {
+      try {
+        const data = JSON.parse(String(reader.result || '{}'));
+        const fileSerial = normalizeSerial(data.serviceTag || data.serialNumber);
+        const ownSerial = normalizeSerial(this.serialNumber);
+
+        if (fileSerial && ownSerial && fileSerial !== ownSerial) {
+          this.notify.error(`This file is from another machine (service tag ${fileSerial}, this device is ${ownSerial}).`);
+        } else {
+          this.os = readScanOsInfo(data);
+          this.notify.success('System info updated. Save to keep it.');
+        }
+      } catch {
+        this.notify.error('Invalid JSON file.');
+      }
+
+      input.value = '';
+      this.cdr.detectChanges();
+    };
+
+    reader.readAsText(file);
   }
 
   /** Every type except Bag, SIM Line and Mobile needs a serial. */
@@ -358,6 +434,7 @@ export class EditDevice implements OnInit {
     }
 
     this.loadDevice();
+    this.loadBranches();
   }
 
   loadDevice(): void {
@@ -394,6 +471,9 @@ export class EditDevice implements OnInit {
           this.phoneNumber = device.phoneNumber || '';
           this.simPlanId = device.simPlanId ?? null;
           this.currentPlanId = this.simPlanId;
+          this.branchId = device.branchId ?? null;
+          this.currentBranchId = this.branchId;
+          this.os = osInfoOf(device);
           this.formKind = formKindForType(this.deviceType);
           if (hasSimFields(this.formKind)) this.loadSimPlans();
           this.notes = device.notes || '';
@@ -503,6 +583,7 @@ export class EditDevice implements OnInit {
   private toRequest(): CreateDeviceRequest {
     const common = {
       status: this.status,
+      branchId: this.branchId,
       notes: this.notes || '',
       internalNotes: this.internalNotes || ''
     };
@@ -586,32 +667,57 @@ export class EditDevice implements OnInit {
       printerSerial: accessorySerial(this.printer, this.printerSerial),
       scannerSerial: accessorySerial(this.scanner, this.scannerSerial),
       headphoneSerial: accessorySerial(this.headphone, this.headphoneSerial),
+      // Only Laptops and Desktops keep OS details (the API clears them for other types).
+      os: this.requiresHardware ? { ...this.os, osName: this.os.osName.trim() } : null,
       imageUrl: this.imageUrl || '',
       imageFile: this.imageFile
     };
   }
 
+  /** Opens the same confirm dialog as the devices list's "Delete selected". */
   deleteDevice(): void {
-    const confirmed = confirm(`Are you sure you want to delete ${this.deviceName}?`);
-    if (!confirmed) return;
+    this.deleteResult = null;
+    this.deleteDialogDevices = [{ code: this.deviceCode, name: this.deviceName }];
+  }
 
+  confirmDelete(): void {
+    if (this.deleting) return;
+
+    this.deleting = true;
     this.saving = true;
 
     this.devicesService.deleteDeviceByCode(this.deviceCode)
       .pipe(finalize(() => {
+        this.deleting = false;
         this.saving = false;
         this.cdr.detectChanges();
       }))
       .subscribe({
         next: () => {
+          this.deleteDialogDevices = null;
           this.notify.success('Device deleted successfully');
           this.router.navigate(['/devices']);
         },
         error: (err) => {
           console.error('Delete device error:', err);
-          this.notify.apiError(err, 'Failed to delete device.');
+          // e.g. 409 "This device is assigned to Ahmed. Return it from Ahmed first."
+          // Named like a bulk-delete reason ("DEV-0003 is assigned to ...").
+          const reason = this.notify.getErrorMessage(err, 'Failed to delete device.')
+            .replace(/^This device is/, `${this.deviceCode} is`);
+          this.deleteResult = {
+            deleted: 0,
+            skipped: 1,
+            results: [{ code: this.deviceCode, name: this.deviceName, outcome: 'skipped', reason }]
+          };
+          this.notify.error(reason);
         }
       });
+  }
+
+  closeDeleteDialog(): void {
+    if (this.deleting) return;
+    this.deleteDialogDevices = null;
+    this.deleteResult = null;
   }
 
   cancel(): void {

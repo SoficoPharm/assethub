@@ -7,6 +7,7 @@ import { vi } from 'vitest';
 import { AddDevice } from './add-device';
 import { NotificationService } from '../../core/notification.service';
 import { environment } from '../../../environments/environment';
+import { flushBranches } from '../../testing/http-helpers';
 
 const DEVICES_URL = `${environment.apiUrl}/Devices`;
 const CHECK_URL = `${environment.apiUrl}/Devices/check-serial`;
@@ -56,7 +57,10 @@ describe('AddDevice serial numbers', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('checks the normalized serial on blur and shows the error immediately, disabling Save', async () => {
     type(serialInputs()[0], '  cl7wnl3 ');
@@ -218,7 +222,10 @@ describe('AddDevice required hardware (Laptop / Desktop)', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('marks RAM, Storage 1 and CPU as required only for Laptop and Desktop', async () => {
     fill(0, { deviceType: 'Bag' });
@@ -328,7 +335,10 @@ describe('AddDevice required type and serial, N/A and screen size', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('always marks Device Type as required and blocks Save without it', async () => {
     fill({ deviceName: 'No type', serialNumber: 'SN-1' });
@@ -462,7 +472,10 @@ describe('AddDevice choice cards, SIM Line and Mobile forms (Phase 4)', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('shows the six choice cards and no form until one is chosen', () => {
     const titles = kindCards(cards()[0]).map(b => b.querySelector('.kind-title')!.textContent!.trim());
@@ -709,7 +722,10 @@ describe('AddDevice SIM Line plan and serial (Phase 5)', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('disables the Plan dropdown until a carrier is chosen', () => {
     expect(planSelect().disabled).toBe(true);
@@ -828,7 +844,10 @@ describe('AddDevice Tablet, USB Flash and USB Modem forms (Phase 5)', () => {
     await fixture.whenStable();
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    flushBranches(http);
+    http.verify();
+  });
 
   it('no longer offers Tablet in the Device form\'s type list', async () => {
     await choose('Device');

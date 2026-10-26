@@ -133,6 +133,8 @@
     minmax(150px, 1.3fr)
     minmax(110px, 0.8fr)
     minmax(140px, 1fr)
+    minmax(130px, 0.9fr)
+    70px
     minmax(120px, 0.8fr)
     minmax(170px, 1.2fr)
     minmax(110px, 0.7fr)
@@ -140,7 +142,7 @@
   align-items: center;
   column-gap: 14px;
   width: 100%;
-  min-width: 1300px;
+  min-width: 1520px;
 }
 
 .table-head {
@@ -400,6 +402,96 @@
 
 @media (max-width: 1200px) {
   .grid-row {
-    min-width: 1300px;
+    min-width: 1520px;
+  }
+}
+.filter-select {
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid #e4e7ec;
+  border-radius: 8px;
+  background: #fff;
+  color: #344054;
+  font-size: 13px;
+}
+
+.toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #344054;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.danger-btn {
+  height: 42px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #d92d20;
+  color: #fff;
+  font-weight: 600;
+  cursor: pointer;
+
+  &:disabled {
+    background: #fda29b;
+    cursor: not-allowed;
+  }
+}
+
+.col-os,
+.col-branch {
+  color: #344054;
+}
+
+.win11-badge {
+  display: inline-block;
+  margin-top: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #eff8ff;
+  color: #175cd3;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.table-row.selected {
+  background: #f5fbf8;
+}
+
+.table-row.deleted {
+  background: #fafafa;
+  color: #98a2b3;
+
+  .primary {
+    text-decoration: line-through;
+  }
+}
+
+.status-badge.deleted-badge {
+  background: #fee4e2;
+  color: #b42318;
+}
+
+.deleted-info {
+  margin-top: 4px;
+  font-size: 11px;
+}
+
+.restore-btn {
+  height: 30px;
+  padding: 0 10px;
+  border: 1px solid #35b77c;
+  border-radius: 8px;
+  background: #fff;
+  color: #169b67;
+  font-weight: 700;
+  cursor: pointer;
+
+  &:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
   }
 }

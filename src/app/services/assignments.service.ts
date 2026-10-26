@@ -10,6 +10,8 @@ export interface AssignmentRow {
   initials: string;
   device: string;
   model: string;
+  /** The device was deleted later; its history is kept. */
+  deviceDeleted?: boolean;
   /** ISO 8601 UTC */
   assignedDate: string;
   /** ISO 8601 UTC, null while the assignment is active */
