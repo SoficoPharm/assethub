@@ -18,12 +18,67 @@ import {
 import { ALL_BRANCHES, Branch, BranchesService, NO_BRANCH_FILTER, matchesBranchFilter } from '../../services/branches.service';
 import { NotificationService } from '../../core/notification.service';
 import { AppDatePipe } from '../../core/app-date';
+import { ExcelColumn, ExcelExportService, exportFileName, exportedMessage } from '../../core/excel-export.service';
 import { DeleteDevicesDialog, DeviceToDelete, bulkDeleteSummary } from '../../shared/delete-devices-dialog/delete-devices-dialog';
+import { ExportMenu } from '../../shared/export-menu/export-menu';
+
+/**
+ * Columns of the Devices export. Only fields of the list endpoint are used, so Created At is not
+ * exported (GET /api/Devices doesn't return it). For a SIM Line or USB Modem, Serial Number is the
+ * SIM serial. `includeDeleted` adds Deleted / Deleted At / Deleted By (SuperAdmin "Show deleted").
+ */
+export function deviceExportColumns(includeDeleted: boolean): ExcelColumn<DeviceRow>[] {
+  const columns: ExcelColumn<DeviceRow>[] = [
+    { header: 'Device Code', value: d => d.code, width: 12 },
+    { header: 'Device Name', value: d => d.name, width: 28 },
+    { header: 'Type', value: d => d.type, width: 12 },
+    { header: 'Brand', value: d => d.brand, width: 14 },
+    { header: 'Model', value: d => d.model, width: 20 },
+    { header: 'Serial Number', value: d => d.serialNumber, width: 24 },
+    { header: 'IMEI', value: d => d.imeiSerial, width: 18 },
+    { header: 'Phone Number', value: d => d.phoneNumber, width: 14 },
+    { header: 'Carrier', value: d => d.simCarrier, width: 11 },
+    { header: 'SIM Plan', value: d => d.simPlanName, width: 20 },
+    { header: 'CPU', value: d => d.cpu, width: 22 },
+    { header: 'RAM', value: d => d.ram, width: 9 },
+    { header: 'Storage', value: d => d.storage, width: 12 },
+    { header: 'Screen Size (in)', value: d => d.screenSizeInches, width: 15, type: 'number' },
+    { header: 'Number of Screens', value: d => d.screens, width: 17, type: 'number' },
+    { header: 'OS Name', value: d => d.osName, width: 28 },
+    { header: 'OS Version', value: d => d.osVersion, width: 11 },
+    { header: 'OS Build', value: d => d.osBuild, width: 12 },
+    { header: 'TPM', value: d => d.tpmVersion, width: 8 },
+    { header: 'Secure Boot', value: d => d.secureBoot, width: 12, type: 'bool' },
+    { header: 'Win11 Ready', value: d => d.win11Ready, width: 12, type: 'bool' },
+    { header: 'Last Scan', value: d => d.lastScanAt, width: 17, type: 'date' },
+    { header: 'Branch', value: d => d.branchName, width: 18 },
+    { header: 'Status', value: d => d.status, width: 12 },
+    // The API sends "—" for an unassigned device.
+    { header: 'Assigned Employee', value: d => (d.assignedUser === '—' ? null : d.assignedUser), width: 24 },
+    { header: 'Employee ID', value: d => d.employeeId, width: 14 },
+    { header: 'Printer', value: d => d.printer, width: 9, type: 'bool' },
+    { header: 'Printer Serial', value: d => d.printerSerial, width: 18 },
+    { header: 'Scanner', value: d => d.scanner, width: 9, type: 'bool' },
+    { header: 'Scanner Serial', value: d => d.scannerSerial, width: 18 },
+    { header: 'Headphone', value: d => d.headphone, width: 11, type: 'bool' },
+    { header: 'Headphone Serial', value: d => d.headphoneSerial, width: 18 }
+  ];
+
+  if (includeDeleted) {
+    columns.push(
+      { header: 'Deleted', value: d => d.isDeleted ?? false, width: 9, type: 'bool' },
+      { header: 'Deleted At', value: d => d.deletedAt, width: 17, type: 'date' },
+      { header: 'Deleted By', value: d => d.deletedBy, width: 20 }
+    );
+  }
+
+  return columns;
+}
 
 @Component({
   selector: 'app-devices-list',
   standalone: true,
-  imports: [CommonModule, RouterLink, FormsModule, DeleteDevicesDialog, AppDatePipe],
+  imports: [CommonModule, RouterLink, FormsModule, DeleteDevicesDialog, AppDatePipe, ExportMenu],
   templateUrl: './devices-list.html',
   styleUrls: ['./devices-list.scss']
 })
@@ -31,6 +86,7 @@ export class DevicesList implements OnInit {
   protected readonly auth = inject(AuthService);
   private readonly notify = inject(NotificationService);
   private readonly branchesService = inject(BranchesService);
+  private readonly excel = inject(ExcelExportService);
 
   readonly allBranches = ALL_BRANCHES;
   readonly noBranch = NO_BRANCH_FILTER;
@@ -51,8 +107,11 @@ export class DevicesList implements OnInit {
   /** SuperAdmin only: deleted devices are listed too, with a Restore button. */
   showDeleted = false;
 
-  /** Codes of the checked rows. */
+  /** Codes of the checked rows. Shared by bulk delete and Export selected. */
   selectedCodes = new Set<string>();
+
+  /** True while an Excel file is being built. */
+  exporting = false;
 
   /** Devices in the open delete dialog; null when it is closed. */
   deleteDialogDevices: DeviceToDelete[] | null = null;
@@ -212,17 +271,17 @@ export class DevicesList implements OnInit {
 
   setStatus(status: string): void {
     this.selectedStatus = status;
-    this.page = 1;
+    this.onFiltersChanged();
   }
 
   setType(type: string): void {
     this.selectedType = type;
-    this.page = 1;
+    this.onFiltersChanged();
   }
 
   setOs(os: string): void {
     this.selectedOs = os;
-    this.page = 1;
+    this.onFiltersChanged();
   }
 
   clearFilters(): void {
@@ -231,7 +290,22 @@ export class DevicesList implements OnInit {
     this.selectedType = 'All';
     this.selectedBranch = ALL_BRANCHES;
     this.selectedOs = 'All';
+    this.onFiltersChanged();
+  }
+
+  /** After any filter change: back to page 1, and rows the filters now hide are unchecked. */
+  onFiltersChanged(): void {
     this.page = 1;
+    this.pruneSelection();
+  }
+
+  private pruneSelection(): void {
+    if (this.selectedCodes.size === 0) return;
+
+    const visible = new Set(this.filteredDevices.map(d => d.code));
+    for (const code of [...this.selectedCodes]) {
+      if (!visible.has(code)) this.selectedCodes.delete(code);
+    }
   }
 
   toggleShowDeleted(): void {
@@ -244,20 +318,16 @@ export class DevicesList implements OnInit {
     this.page = page;
   }
 
-  // ---- Selection and delete ----
-
-  /** Deleted rows (in "Show deleted") can't be selected. */
-  canSelect(device: DeviceRow): boolean {
-    return this.auth.canDelete() && !device.isDeleted;
-  }
+  // ---- Selection, delete and export ----
+  // Every role can check rows (for Export selected); only SuperAdmin/Admin see Delete selected.
+  // Deleted rows (SuperAdmin "Show deleted") can be checked for export but are never sent to
+  // bulk delete.
 
   isSelected(device: DeviceRow): boolean {
     return this.selectedCodes.has(device.code);
   }
 
   toggleSelected(device: DeviceRow): void {
-    if (!this.canSelect(device)) return;
-
     if (this.selectedCodes.has(device.code)) this.selectedCodes.delete(device.code);
     else this.selectedCodes.add(device.code);
   }
@@ -267,14 +337,15 @@ export class DevicesList implements OnInit {
     return this.filteredDevices.filter(d => this.selectedCodes.has(d.code));
   }
 
-  private get selectableFiltered(): DeviceRow[] {
-    return this.filteredDevices.filter(d => this.canSelect(d));
+  /** The checked devices that Delete selected acts on: deleted ones are left out. */
+  get deletableSelected(): DeviceRow[] {
+    return this.selectedDevices.filter(d => !d.isDeleted);
   }
 
   /** "Select all" covers every device the filters show, on every page. */
   get allSelected(): boolean {
-    const selectable = this.selectableFiltered;
-    return selectable.length > 0 && selectable.every(d => this.selectedCodes.has(d.code));
+    const visible = this.filteredDevices;
+    return visible.length > 0 && visible.every(d => this.selectedCodes.has(d.code));
   }
 
   get someSelected(): boolean {
@@ -282,15 +353,33 @@ export class DevicesList implements OnInit {
   }
 
   toggleSelectAll(): void {
-    if (this.allSelected) {
-      this.selectableFiltered.forEach(d => this.selectedCodes.delete(d.code));
-    } else {
-      this.selectableFiltered.forEach(d => this.selectedCodes.add(d.code));
+    const visible = this.filteredDevices;
+    if (this.allSelected) visible.forEach(d => this.selectedCodes.delete(d.code));
+    else visible.forEach(d => this.selectedCodes.add(d.code));
+  }
+
+  /** Builds the .xlsx of the checked rows, or of every row the filters show. */
+  async exportDevices(mode: 'selected' | 'all'): Promise<void> {
+    const rows = mode === 'selected' ? this.selectedDevices : this.filteredDevices;
+    if (!rows.length || this.exporting) return;
+
+    this.exporting = true;
+    this.cdr.detectChanges();
+
+    try {
+      await this.excel.export(exportFileName('Devices'), 'Devices', deviceExportColumns(this.showDeleted), rows);
+      this.notify.success(exportedMessage(rows.length, 'device'));
+    } catch (err) {
+      console.error('Export error:', err);
+      this.notify.error('Failed to export to Excel.');
+    } finally {
+      this.exporting = false;
+      this.cdr.detectChanges();
     }
   }
 
   openDeleteSelected(): void {
-    const devices = this.selectedDevices;
+    const devices = this.deletableSelected;
     if (!devices.length) return;
 
     this.deleteResult = null;

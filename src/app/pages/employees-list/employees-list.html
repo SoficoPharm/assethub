@@ -14,12 +14,13 @@
         type="text"
         placeholder="Search employees, email, employee ID, branch..."
         [(ngModel)]="searchText"
+        (ngModelChange)="onFiltersChanged()"
       />
     </div>
 
     <div class="branch-filter">
       <label for="branchFilter">Branch:</label>
-      <select id="branchFilter" name="branchFilter" [(ngModel)]="selectedBranch">
+      <select id="branchFilter" name="branchFilter" [(ngModel)]="selectedBranch" (ngModelChange)="onFiltersChanged()">
         <option [value]="allBranches">All branches</option>
         @for (branch of branches; track branch.id) {
           <option [value]="'' + branch.id">{{ branch.name }} ({{ branch.code }})</option>
@@ -30,9 +31,21 @@
 
     <div class="toolbar-actions">
       <label class="show-inactive">
-        <input type="checkbox" name="showInactive" [(ngModel)]="showInactive" />
+        <input type="checkbox" name="showInactive" [(ngModel)]="showInactive" (ngModelChange)="onFiltersChanged()" />
         <span>Show inactive</span>
       </label>
+
+      <button type="button" class="filter-btn" (click)="clearFilters()">
+        Clear
+      </button>
+
+      <app-export-menu
+        [selectedCount]="selectedUsers.length"
+        [totalCount]="filteredUsers.length"
+        [busy]="exporting"
+        (exportSelected)="exportEmployees('selected')"
+        (exportAll)="exportEmployees('all')"
+      />
 
       @if (auth.canEdit()) {
         <a routerLink="/employees/add" class="primary-btn">+ Add Employee</a>
@@ -53,83 +66,103 @@
 
   @if (!loading) {
     <div class="table-card">
-<div class="table-head grid-row">
-  <div>Employee</div>
-  <div>Employee ID</div>
-  <div>User Domain</div> <!-- ✅ جديد -->
-  <div>Branch</div>
-  <div>Department</div>
-  <div>Job Title</div>
-  <div>Devices</div>
-  <div>Images</div>
-  <div>Status</div>
-  <div>Actions</div>
-</div>
-
-@for (user of filteredUsers; track user.employeeId) {
-  <div class="table-row grid-row" [class.inactive-row]="!user.isActive">
-    <div class="user-cell">
-      <span class="avatar">{{ user.initials }}</span>
-
-      <div>
-        <div class="primary">{{ user.name }}</div>
-        <div class="secondary">{{ user.email || '—' }}</div>
+      <div class="table-head grid-row">
+        <div class="col-check">
+          <input
+            type="checkbox"
+            title="Select all"
+            aria-label="Select all"
+            [checked]="allSelected"
+            [indeterminate]="someSelected"
+            (change)="toggleSelectAll()"
+          />
+        </div>
+        <div>Employee</div>
+        <div>Employee ID</div>
+        <div>User Domain</div> <!-- ✅ جديد -->
+        <div>Branch</div>
+        <div>Department</div>
+        <div>Job Title</div>
+        <div>Devices</div>
+        <div>Images</div>
+        <div>Status</div>
+        <div>Actions</div>
       </div>
-    </div>
 
-    <div>{{ user.employeeId }}</div>
+      @for (user of filteredUsers; track user.employeeId) {
+        <div class="table-row grid-row" [class.inactive-row]="!user.isActive" [class.selected]="isSelected(user)">
+          <div class="col-check">
+            <input
+              type="checkbox"
+              [attr.aria-label]="'Select ' + user.employeeId"
+              [checked]="isSelected(user)"
+              (change)="toggleSelected(user)"
+            />
+          </div>
 
-    <!-- ✅ العمود الجديد -->
-    <div class="user-domain">
-      {{ user.userDomain || '-' }}
-    </div>
+          <div class="user-cell">
+            <span class="avatar">{{ user.initials }}</span>
 
-    <div class="branch-cell" [title]="user.branchName || ''">{{ user.branchCode || '—' }}</div>
-    <div>{{ user.department }}</div>
-    <div>{{ user.title }}</div>
+            <div>
+              <div class="primary">{{ user.name }}</div>
+              <div class="secondary">{{ user.email || '—' }}</div>
+            </div>
+          </div>
 
-    <div>
-      <span class="device-badge">{{ user.devices }}</span>
-    </div>
+          <div>{{ user.employeeId }}</div>
 
-    <div>
-      @if (user.imageUrl) {
-        <button
-          type="button"
-          class="user-image-btn"
-          (click)="openImage(user.imageUrl)"
-        >
-          <img [src]="user.imageUrl" class="user-image" />
-        </button>
-      } @else {
-        <span class="image-badge">IMG 0</span>
+          <!-- ✅ العمود الجديد -->
+          <div class="user-domain">
+            {{ user.userDomain || '-' }}
+          </div>
+
+          <div class="branch-cell" [title]="user.branchName || ''">{{ user.branchCode || '—' }}</div>
+          <div>{{ user.department }}</div>
+          <div>{{ user.title }}</div>
+
+          <div>
+            <span class="device-badge">{{ user.devices }}</span>
+          </div>
+
+          <div>
+            @if (user.imageUrl) {
+              <button
+                type="button"
+                class="user-image-btn"
+                (click)="openImage(user.imageUrl)"
+              >
+                <img [src]="user.imageUrl" class="user-image" />
+              </button>
+            } @else {
+              <span class="image-badge">IMG 0</span>
+            }
+          </div>
+
+          <div>
+            <span class="status-badge" [class.active]="user.isActive" [class.inactive]="!user.isActive">
+              {{ user.isActive ? 'Active' : 'Inactive' }}
+            </span>
+          </div>
+
+          <div class="actions-cell">
+            @if (auth.canEdit()) {
+              <a [routerLink]="['/employees/edit', user.employeeId]" class="edit-link">
+                Edit
+              </a>
+
+              <button
+                type="button"
+                class="toggle-btn"
+                [disabled]="togglingId !== null"
+                (click)="toggleActive(user)"
+              >
+                {{ togglingId === user.id ? 'Saving...' : (user.isActive ? 'Deactivate' : 'Activate') }}
+              </button>
+            }
+          </div>
+        </div>
       }
-    </div>
 
-    <div>
-      <span class="status-badge" [class.active]="user.isActive" [class.inactive]="!user.isActive">
-        {{ user.isActive ? 'Active' : 'Inactive' }}
-      </span>
-    </div>
-
-    <div class="actions-cell">
-      @if (auth.canEdit()) {
-        <a [routerLink]="['/employees/edit', user.employeeId]" class="edit-link">
-          Edit
-        </a>
-
-        <button
-          type="button"
-          class="toggle-btn"
-          [disabled]="togglingId !== null"
-          (click)="toggleActive(user)"
-        >
-          {{ togglingId === user.id ? 'Saving...' : (user.isActive ? 'Deactivate' : 'Activate') }}
-        </button>
-      }
-    </div>
-  </div>
-}
       @if (filteredUsers.length === 0) {
         <div class="empty-state">
           No employees found.

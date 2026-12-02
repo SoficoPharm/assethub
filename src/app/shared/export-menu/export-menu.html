@@ -1,0 +1,36 @@
+<div class="export-menu">
+  <button
+    type="button"
+    class="export-btn"
+    aria-haspopup="menu"
+    [attr.aria-expanded]="open()"
+    [disabled]="busy()"
+    (click)="toggle()"
+  >
+    {{ busy() ? 'Exporting...' : 'Export to Excel' }}
+  </button>
+
+  @if (open()) {
+    <div class="menu" role="menu">
+      <button
+        type="button"
+        role="menuitem"
+        class="menu-item"
+        [disabled]="selectedCount() === 0"
+        (click)="chooseSelected()"
+      >
+        Export selected ({{ selectedCount() }})
+      </button>
+
+      <button
+        type="button"
+        role="menuitem"
+        class="menu-item"
+        [disabled]="totalCount() === 0"
+        (click)="chooseAll()"
+      >
+        Export all ({{ totalCount() }})
+      </button>
+    </div>
+  }
+</div>

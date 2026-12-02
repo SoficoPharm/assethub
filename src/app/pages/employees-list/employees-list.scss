@@ -84,6 +84,7 @@
 .grid-row {
   display: grid;
   grid-template-columns:
+    20px
     minmax(250px, 2fr)
     minmax(130px, 0.9fr)
     minmax(170px, 1fr)
@@ -310,6 +311,27 @@
 
 .inactive-row {
   color: #98a2b3;
+}
+
+.col-check {
+  display: flex;
+  align-items: center;
+}
+
+.table-row.selected {
+  background: #f5fbf8;
+}
+
+.filter-btn {
+  height: 42px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 14px;
+  border: 1px solid #111827;
+  border-radius: 8px;
+  background: #fff;
+  font-weight: 600;
+  cursor: pointer;
 }
 
 .toggle-btn {

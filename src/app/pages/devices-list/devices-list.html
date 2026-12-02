@@ -14,7 +14,7 @@
         type="text"
         placeholder="Search name, serial, IMEI, phone, employee ID, branch, OS..."
         [(ngModel)]="searchText"
-        (ngModelChange)="page = 1"
+        (ngModelChange)="onFiltersChanged()"
       />
     </div>
 
@@ -69,7 +69,7 @@
         id="branchFilter"
         class="filter-select"
         [(ngModel)]="selectedBranch"
-        (ngModelChange)="page = 1"
+        (ngModelChange)="onFiltersChanged()"
       >
         <option [value]="allBranches">All branches</option>
         @for (branch of branches; track branch.id) {
@@ -95,12 +95,20 @@
         <button
           type="button"
           class="danger-btn"
-          [disabled]="selectedDevices.length === 0"
+          [disabled]="deletableSelected.length === 0"
           (click)="openDeleteSelected()"
         >
-          Delete selected ({{ selectedDevices.length }})
+          Delete selected ({{ deletableSelected.length }})
         </button>
       }
+
+      <app-export-menu
+        [selectedCount]="selectedDevices.length"
+        [totalCount]="filteredDevices.length"
+        [busy]="exporting"
+        (exportSelected)="exportDevices('selected')"
+        (exportAll)="exportDevices('all')"
+      />
 
       @if (auth.canEdit()) {
         <a routerLink="/devices/add" class="primary-btn">+ Add Device</a>
@@ -123,16 +131,14 @@
     <div class="table-card">
       <div class="table-head grid-row">
         <div class="col-check">
-          @if (auth.canDelete()) {
-            <input
-              type="checkbox"
-              title="Select all"
-              aria-label="Select all"
-              [checked]="allSelected"
-              [indeterminate]="someSelected"
-              (change)="toggleSelectAll()"
-            />
-          }
+          <input
+            type="checkbox"
+            title="Select all"
+            aria-label="Select all"
+            [checked]="allSelected"
+            [indeterminate]="someSelected"
+            (change)="toggleSelectAll()"
+          />
         </div>
         <div class="col-image">Image</div>
         <div class="col-name">Device / Name</div>
@@ -150,14 +156,12 @@
       @for (device of pagedDevices; track device.code) {
         <div class="table-row grid-row" [class.deleted]="device.isDeleted" [class.selected]="isSelected(device)">
           <div class="col-check">
-            @if (canSelect(device)) {
-              <input
-                type="checkbox"
-                [attr.aria-label]="'Select ' + device.code"
-                [checked]="isSelected(device)"
-                (change)="toggleSelected(device)"
-              />
-            }
+            <input
+              type="checkbox"
+              [attr.aria-label]="'Select ' + device.code"
+              [checked]="isSelected(device)"
+              (change)="toggleSelected(device)"
+            />
           </div>
 
           <div class="col-image">

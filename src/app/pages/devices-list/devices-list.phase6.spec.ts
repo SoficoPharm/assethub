@@ -178,10 +178,10 @@ describe('DevicesList branches, OS and bulk delete (Phase 6)', () => {
     expect(el.querySelector('.dialog')).toBeNull();
   });
 
-  it('gives SupportIT no checkboxes and no Delete selected button', async () => {
+  it('gives SupportIT no Delete selected button (the checkboxes stay, for Export selected)', async () => {
     await setup('SupportIT');
 
-    expect(rowCheckboxes().length).toBe(0);
+    expect(rowCheckboxes().length).toBe(5);
     expect(button('Delete selected')).toBeUndefined();
   });
 
@@ -235,7 +235,11 @@ describe('DevicesList Show deleted and Restore (Phase 6, SuperAdmin)', () => {
 
     const deletedRow = el.querySelector('.table-row.deleted')!;
     expect(deletedRow.querySelector('.status-badge')!.textContent!.trim()).toBe('Deleted');
-    expect(deletedRow.querySelector('.col-check input')).toBeNull();
+    // A deleted row can be checked for Export selected, but Delete selected leaves it out.
+    deletedRow.querySelector<HTMLInputElement>('.col-check input')!.click();
+    fixture.changeDetectorRef.detectChanges();
+    expect(component.selectedDevices.map(d => d.code)).toEqual(['DEV-0002']);
+    expect(component.deletableSelected).toEqual([]);
     expect(deletedRow.querySelector('.edit-link')).toBeNull();
 
     vi.spyOn(window, 'confirm').mockReturnValue(true);
