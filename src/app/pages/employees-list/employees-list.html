@@ -39,6 +39,12 @@
         Clear
       </button>
 
+      @if (selectedUsers.length > 0) {
+        <span class="selection-info">
+          <span class="selection-count">{{ selectedUsers.length }} selected</span> · <button type="button" class="link-btn" (click)="clearSelection()">Clear selection</button>
+        </span>
+      }
+
       <app-export-menu
         [selectedCount]="selectedUsers.length"
         [totalCount]="filteredUsers.length"

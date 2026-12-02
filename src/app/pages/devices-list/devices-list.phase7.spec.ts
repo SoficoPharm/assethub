@@ -185,6 +185,33 @@ describe('DevicesList Excel export (Phase 7)', () => {
     expect(button('Export selected')!.textContent!.trim()).toBe('Export selected (1)');
   });
 
+  it('shows "N selected · Clear selection", which empties the selection and keeps the filters', async () => {
+    await setup('Admin');
+    const info = () => el.querySelector('.selection-info');
+    expect(info()).toBeNull();
+
+    component.setStatus('Assigned');
+    component.searchText = 'a';
+    component.onFiltersChanged();
+    render();
+    rowCheckbox('DEV-0001').click();
+    rowCheckbox('DEV-0005').click();
+    render();
+    expect(info()!.textContent!.replace(/\s+/g, ' ').trim()).toBe('2 selected · Clear selection');
+
+    el.querySelector<HTMLButtonElement>('.selection-info .link-btn')!.click();
+    render();
+
+    expect(component.selectedCodes.size).toBe(0);
+    expect(info()).toBeNull();
+    expect(button('Delete selected')!.textContent!.trim()).toBe('Delete selected (0)');
+    expect(rowCheckbox('DEV-0001').checked).toBe(false);
+    // The filters are untouched.
+    expect(component.selectedStatus).toBe('Assigned');
+    expect(component.searchText).toBe('a');
+    expect(component.filteredDevices.map(d => d.code)).toEqual(['DEV-0001', 'DEV-0005']);
+  });
+
   it('header checkbox selects every filtered device and is indeterminate for some', async () => {
     await setup('Viewer');
     component.setStatus('Assigned');
@@ -273,6 +300,32 @@ describe('DevicesList export with Show deleted (Phase 7, SuperAdmin)', () => {
     expect(columns.slice(-3).map(c => c.header)).toEqual(['Deleted', 'Deleted At', 'Deleted By']);
     const deleted = exportSpy.mock.lastCall![3][0] as DeviceRow;
     expect(columns.slice(-3).map(c => c.value(deleted))).toEqual([true, '2026-10-26T09:00:00Z', 'Super Admin']);
+  });
+
+  it('"Delete selected (N)" does not count checked deleted rows, while Export selected does', async () => {
+    component.toggleShowDeleted();
+    http.expectOne(r => r.url === DEVICES_URL && r.params.get('includeDeleted') === 'true').flush([
+      row({ id: 1, code: 'DEV-0001' }),
+      row({ id: 2, code: 'DEV-0002', name: 'Gone', isDeleted: true, deletedAt: '2026-10-26T09:00:00Z', deletedBy: 'Super Admin' })
+    ]);
+    fixture.detectChanges();
+
+    el.querySelector<HTMLInputElement>('.table-head input[type="checkbox"]')!.click();
+    fixture.changeDetectorRef.detectChanges();
+
+    const button = (text: string) =>
+      Array.from(el.querySelectorAll<HTMLButtonElement>('button')).find(b => b.textContent!.trim().startsWith(text))!;
+    expect(button('Delete selected').textContent!.trim()).toBe('Delete selected (1)');
+    expect(el.querySelector('.selection-info .selection-count')!.textContent!.trim()).toBe('2 selected');
+
+    button('Export to Excel').click();
+    fixture.changeDetectorRef.detectChanges();
+    expect(button('Export selected').textContent!.trim()).toBe('Export selected (2)');
+
+    // Opening the dialog lists only the device that isn't deleted.
+    button('Delete selected').click();
+    fixture.changeDetectorRef.detectChanges();
+    expect(component.deleteDialogDevices).toEqual([{ code: 'DEV-0001', name: 'Device' }]);
   });
 });
 

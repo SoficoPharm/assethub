@@ -213,6 +213,11 @@ export class EmployeesList implements OnInit {
     else visible.forEach(u => this.selectedIds.add(u.id));
   }
 
+  /** Unchecks every row; the filters stay as they are. */
+  clearSelection(): void {
+    this.selectedIds.clear();
+  }
+
   /** Builds the .xlsx of the checked rows, or of every row the filters show. */
   async exportEmployees(mode: 'selected' | 'all'): Promise<void> {
     const rows = mode === 'selected' ? this.selectedUsers : this.filteredUsers;

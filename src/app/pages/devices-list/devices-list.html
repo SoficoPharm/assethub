@@ -91,6 +91,12 @@
         Clear
       </button>
 
+      @if (selectedDevices.length > 0) {
+        <span class="selection-info">
+          <span class="selection-count">{{ selectedDevices.length }} selected</span> · <button type="button" class="link-btn" (click)="clearSelection()">Clear selection</button>
+        </span>
+      }
+
       @if (auth.canDelete()) {
         <button
           type="button"

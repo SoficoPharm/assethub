@@ -372,3 +372,25 @@
     font-size: 13px;
   }
 }
+
+.selection-info {
+  display: inline-block;
+  color: #344054;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+.selection-count {
+  font-weight: 600;
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #1d7a50;
+  font-size: 14px;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}

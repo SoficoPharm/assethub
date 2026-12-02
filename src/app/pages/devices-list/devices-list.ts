@@ -358,6 +358,11 @@ export class DevicesList implements OnInit {
     else visible.forEach(d => this.selectedCodes.add(d.code));
   }
 
+  /** Unchecks every row; the filters stay as they are. */
+  clearSelection(): void {
+    this.selectedCodes.clear();
+  }
+
   /** Builds the .xlsx of the checked rows, or of every row the filters show. */
   async exportDevices(mode: 'selected' | 'all'): Promise<void> {
     const rows = mode === 'selected' ? this.selectedDevices : this.filteredDevices;

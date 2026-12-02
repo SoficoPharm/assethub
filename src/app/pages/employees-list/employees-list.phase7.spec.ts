@@ -195,6 +195,32 @@ describe('EmployeesList selection and Excel export (Phase 7)', () => {
     expect(rowCheckbox('00789').checked).toBe(false);
   });
 
+  it('shows "N selected · Clear selection", which empties the selection and keeps the filters', async () => {
+    await setup('Viewer');
+    const info = () => el.querySelector('.selection-info');
+    expect(info()).toBeNull();
+
+    component.selectedBranch = '1';
+    component.showInactive = true;
+    component.onFiltersChanged();
+    render();
+    header().click();
+    render();
+    expect(info()!.textContent!.replace(/\s+/g, ' ').trim()).toBe('2 selected · Clear selection');
+
+    el.querySelector<HTMLButtonElement>('.selection-info .link-btn')!.click();
+    render();
+
+    expect(component.selectedIds.size).toBe(0);
+    expect(info()).toBeNull();
+    expect(header().checked).toBe(false);
+    expect(rowCheckboxes().every(c => !c.checked)).toBe(true);
+    // The filters are untouched.
+    expect(component.selectedBranch).toBe('1');
+    expect(component.showInactive).toBe(true);
+    expect(component.filteredUsers.map(u => u.employeeId)).toEqual(['00123', '00456']);
+  });
+
   it('Clear resets the search, branch and Show inactive filters', async () => {
     await setup('Viewer');
     component.searchText = 'giza';
